@@ -97,5 +97,11 @@
     "tsx": "^4.21.0",
     "typedoc": "^0.28.18",
     "typescript": "^5.5.0"
+  },
+  "overrides": {
+    "glob": "^15.0.9",
+    "test-exclude": {
+      "minimatch": "^11.0.8"
+    }
   }
 }
