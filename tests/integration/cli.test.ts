@@ -732,7 +732,7 @@ if (!built) {
   await run('cli subtitles --convert srt --fix-duration → cues rescaled', () => {
     const r = cli('subtitles', p('with_subs.mkv'), p('cli_subs_fixed.srt'), '--convert', 'srt', '--fix-duration');
     ok(r, 'subtitles');
-    if (!/-->/.test(fs.readFileSync(p('cli_subs_fixed.srt'), 'utf8'))) throw new Error('no cue timings');
+    if (!/\d{2}:\d{2}:\d{2},\d{3} --!?> \d{2}:\d{2}:\d{2},\d{3}/.test(fs.readFileSync(p('cli_subs_fixed.srt'), 'utf8'))) throw new Error('no cue timings');
   });
 
   await run('cli subtitles with neither --file nor --convert → rejected', () => {

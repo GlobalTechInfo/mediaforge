@@ -1176,7 +1176,7 @@ await run('convertSubtitles mkv → srt sidecar with real cues', async () => {
   if (!fs.existsSync(p('converted.srt'))) throw new Error('output not created');
   const body = fs.readFileSync(p('converted.srt'), 'utf8');
   if (!body.includes('Hello world')) throw new Error(`cue text missing: ${JSON.stringify(body.slice(0, 120))}`);
-  if (!/-->/.test(body)) throw new Error('no cue timing lines');
+  if (!/\d{2}:\d{2}:\d{2},\d{3} --!?> \d{2}:\d{2}:\d{2},\d{3}/.test(body)) throw new Error('no cue timing lines');
 });
 
 await run('convertSubtitles mkv → webvtt writes a WEBVTT header', async () => {
@@ -1243,7 +1243,7 @@ await run('convertSubtitles({burn:true}) burns into the video AND cleans up its 
 await run('fixSubtitleDuration rewrites cue end times', async () => {
   await fixSubtitleDurationFn({ input: p('with_subs.mkv'), output: p('fixed.srt'), format: 'srt' });
   if (!fs.existsSync(p('fixed.srt'))) throw new Error('output not created');
-  if (!/-->/.test(fs.readFileSync(p('fixed.srt'), 'utf8'))) throw new Error('no cue timings');
+  if (!/\d{2}:\d{2}:\d{2},\d{3} --!?> \d{2}:\d{2}:\d{2},\d{3}/.test(fs.readFileSync(p('fixed.srt'), 'utf8'))) throw new Error('no cue timings');
 });
 
 await run('buildVarStreamMap → "v:0,a:0,name:1080p v:1,a:1,name:720p"', () => {

@@ -681,7 +681,7 @@ await run('convertSubtitles → a real sidecar with the cues', async () => {
   await convertSubtitles({ input: p('with_subs.mkv'), output: p('converted.srt'), format: 'srt' });
   const body = fs.readFileSync(p('converted.srt'), 'utf8');
   assert(body.includes('Hello world'), 'cues missing');
-  assert(/-->/.test(body), 'no cue timings');
+  assert(/\d{2}:\d{2}:\d{2},\d{3} --!?> \d{2}:\d{2}:\d{2},\d{3}/.test(body), 'no cue timings');
 });
 
 await run('convertSubtitles(vtt) → a WEBVTT file', async () => {
@@ -700,7 +700,7 @@ await run('convertSubtitles rejects two timing fixes at once', async () => {
 
 await run('fixSubtitleDuration → rewritten cue timings', async () => {
   await fixSubtitleDuration({ input: p('with_subs.mkv'), output: p('fixed.srt'), format: 'srt' });
-  assert(/-->/.test(fs.readFileSync(p('fixed.srt'), 'utf8')), 'no cue timings');
+  assert(/\d{2}:\d{2}:\d{2},\d{3} --!?> \d{2}:\d{2}:\d{2},\d{3}/.test(fs.readFileSync(p('fixed.srt'), 'utf8')), 'no cue timings');
 });
 
 await run('convertSubtitles({burn:true}) leaves no temp sidecar behind', async () => {
