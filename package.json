@@ -26,6 +26,7 @@
   ],
   "scripts": {
     "build": "tsx scripts/build.ts",
+    "postinstall": "node scripts/patch-typedoc.mjs",
     "typecheck": "tsc -p tsconfig.check.json && tsc -p tsconfig.scripts.json",
     "lint": "deno lint",
     "pretest": "npm run build",
@@ -100,8 +101,6 @@
   },
   "overrides": {
     "glob": "^15.0.8",
-    "test-exclude": {
-      "minimatch": "^11.0.8"
-    }
+    "minimatch": "^11.0.8"
   }
 }
