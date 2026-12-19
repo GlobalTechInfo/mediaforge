@@ -291,8 +291,8 @@ await run('buildVmafFilter({target:101}) → RangeError', () => {
   try {
     buildVmafFilterFn({ target: 101 });
   } catch (e) {
-    if (!(e instanceof RangeError)) throw new Error(`wrong error type: ${(e as Error).constructor.name}`);
-    if (!/between 0 and 100/.test((e as Error).message)) throw new Error(`unhelpful message: ${(e as Error).message}`);
+    if (!(e instanceof RangeError)) throw new Error(`wrong error type: ${(e as Error).constructor.name}`, { cause: e });
+    if (!/between 0 and 100/.test((e as Error).message)) throw new Error(`unhelpful message: ${(e as Error).message}`, { cause: e });
     return;
   }
   throw new Error('expected RangeError');
@@ -343,7 +343,7 @@ await run('parseVmafLog(no pooled metrics) → throws a "did it finish" error', 
     parseVmafLogFn('{"version":"v3.0.0"}');
   } catch (e) {
     if (!/pooled_metrics\.vmaf\.mean/.test((e as Error).message)) {
-      throw new Error(`unhelpful message: ${(e as Error).message}`);
+      throw new Error(`unhelpful message: ${(e as Error).message}`, { cause: e });
     }
     return;
   }
@@ -354,7 +354,7 @@ await run('parseVmafLog(invalid JSON) → throws mentioning JSON', () => {
   try {
     parseVmafLogFn('not json at all');
   } catch (e) {
-    if (!/not valid JSON/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`);
+    if (!/not valid JSON/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`, { cause: e });
     return;
   }
   throw new Error('expected a throw');
@@ -410,7 +410,7 @@ await run('parseStatsFile("") → throws "is empty"', () => {
   try {
     parseStatsFileFn('   \n  ', 'ssim');
   } catch (e) {
-    if (!/is empty/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`);
+    if (!/is empty/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`, { cause: e });
     return;
   }
   throw new Error('expected a throw');
@@ -421,7 +421,7 @@ await run('parseStatsFile(ssim log passed as psnr) → throws "is this a psnr st
   try {
     parseStatsFileFn(log, 'psnr');
   } catch (e) {
-    if (!/is this a psnr stats file/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`);
+    if (!/is this a psnr stats file/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`, { cause: e });
     return;
   }
   throw new Error('expected a throw');
@@ -432,7 +432,7 @@ await run('parseStatsFile(psnr log passed as ssim) → throws "is this an ssim s
   try {
     parseStatsFileFn(log, 'ssim');
   } catch (e) {
-    if (!/is this an ssim stats file/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`);
+    if (!/is this an ssim stats file/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`, { cause: e });
     return;
   }
   throw new Error('expected a throw');
@@ -476,8 +476,8 @@ await run('measureQuality({metric:"ssim", minScore:0.99}) → throws with both n
     });
   } catch (e) {
     const msg = (e as Error).message;
-    if (!/below the required minimum/.test(msg)) throw new Error(`unhelpful message: ${msg}`);
-    if (!/0\.99/.test(msg)) throw new Error(`message should quote the minimum: ${msg}`);
+    if (!/below the required minimum/.test(msg)) throw new Error(`unhelpful message: ${msg}`, { cause: e });
+    if (!/0\.99/.test(msg)) throw new Error(`message should quote the minimum: ${msg}`, { cause: e });
     return;
   }
   throw new Error('expected a throw');
@@ -502,7 +502,7 @@ await run('measureQuality({metric:"ssim", vmaf:{target:80}}) → rejects vmaf.ta
       reference: p('src.mp4'), distorted: p('src.mp4'), metric: 'ssim', vmaf: { target: 80 },
     });
   } catch (e) {
-    if (!/vmaf\.target only applies/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`);
+    if (!/vmaf\.target only applies/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`, { cause: e });
     return;
   }
   throw new Error('expected a throw');
@@ -534,10 +534,10 @@ await run('measureQuality({metric:"vmaf"}) on a build without libvmaf → clear 
     await measureQualityFn({ reference: p('src.mp4'), distorted: p('src.mp4'), metric: 'vmaf' });
   } catch (e) {
     if (!/not available in this ffmpeg build/.test((e as Error).message)) {
-      throw new Error(`unhelpful message: ${(e as Error).message}`);
+      throw new Error(`unhelpful message: ${(e as Error).message}`, { cause: e });
     }
     if (!/compiled with libvmaf/.test((e as Error).message)) {
-      throw new Error(`should say what is missing: ${(e as Error).message}`);
+      throw new Error(`should say what is missing: ${(e as Error).message}`, { cause: e });
     }
     return;
   }
@@ -555,8 +555,8 @@ await run('toneMapHdrToSdr({requireHdrInput:true}) on an SDR file → throws wit
     await toneMapHdrToSdrFn({ input: p('sdr10.mp4'), output: p('nope.mp4') });
   } catch (e) {
     const msg = (e as Error).message;
-    if (!/does not look like HDR/.test(msg)) throw new Error(`got: ${msg}`);
-    if (!/requireHdrInput: false/.test(msg)) throw new Error(`should offer the escape hatch: ${msg}`);
+    if (!/does not look like HDR/.test(msg)) throw new Error(`got: ${msg}`, { cause: e });
+    if (!/requireHdrInput: false/.test(msg)) throw new Error(`should offer the escape hatch: ${msg}`, { cause: e });
     return;
   }
   throw new Error('expected a throw');
@@ -620,7 +620,7 @@ await run('buildToneMapFilter({algorithm:"hable",parameter:0.3}) → throws (not
     try {
       buildToneMapFilterFn({ algorithm: algo, parameter: 0.3 });
     } catch (e) {
-      if (!/parameter only applies/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`);
+      if (!/parameter only applies/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`, { cause: e });
       continue;
     }
     throw new Error(`expected a throw for ${algo}`);
@@ -632,8 +632,8 @@ await run('buildToneMapFilter({algorithm:"bogus"}) → throws listing valid valu
     buildToneMapFilterFn({ algorithm: 'bogus' as never });
   } catch (e) {
     const msg = (e as Error).message;
-    if (!/unknown algorithm "bogus"/.test(msg)) throw new Error(`got: ${msg}`);
-    if (!/hable/.test(msg)) throw new Error(`should list valid values: ${msg}`);
+    if (!/unknown algorithm "bogus"/.test(msg)) throw new Error(`got: ${msg}`, { cause: e });
+    if (!/hable/.test(msg)) throw new Error(`should list valid values: ${msg}`, { cause: e });
     return;
   }
   throw new Error('expected a throw');
@@ -652,8 +652,8 @@ await run('buildToneMapFilter validates peak / targetPeak / desaturation', () =>
     try {
       buildToneMapFilterFn(opts as never);
     } catch (e) {
-      if (!(e instanceof RangeError)) throw new Error(`${JSON.stringify(opts)}: ${(e as Error).constructor.name}`);
-      if (!re.test((e as Error).message)) throw new Error(`${JSON.stringify(opts)}: ${(e as Error).message}`);
+      if (!(e instanceof RangeError)) throw new Error(`${JSON.stringify(opts)}: ${(e as Error).constructor.name}`, { cause: e });
+      if (!re.test((e as Error).message)) throw new Error(`${JSON.stringify(opts)}: ${(e as Error).message}`, { cause: e });
       continue;
     }
     throw new Error(`expected a throw for ${JSON.stringify(opts)}`);
@@ -766,7 +766,7 @@ await run('buildInterpolateFilter({fps:0}) → RangeError', () => {
   try {
     buildInterpolateFilterFn({ fps: 0 });
   } catch (e) {
-    if (!(e instanceof RangeError)) throw new Error(`wrong type: ${(e as Error).constructor.name}`);
+    if (!(e instanceof RangeError)) throw new Error(`wrong type: ${(e as Error).constructor.name}`, { cause: e });
     return;
   }
   throw new Error('expected RangeError');
@@ -782,8 +782,8 @@ await run('buildInterpolateFilter({method:"mi"}) → throws (invented value)', (
   try {
     buildInterpolateFilterFn({ fps: 60, method: 'mi' as never });
   } catch (e) {
-    if (!/unknown method "mi"/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`);
-    if (!/mci, blend, dup/.test((e as Error).message)) throw new Error(`should list valid values`);
+    if (!/unknown method "mi"/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`, { cause: e });
+    if (!/mci, blend, dup/.test((e as Error).message)) throw new Error(`should list valid values`, { cause: e });
     return;
   }
   throw new Error('expected a throw');
@@ -795,7 +795,7 @@ await run('buildInterpolateFilter({method:"mci",mcMode:"mci"}) → throws (inven
   try {
     buildInterpolateFilterFn({ fps: 60, method: 'mci', mcMode: 'mci' as never });
   } catch (e) {
-    if (!/unknown mcMode "mci"/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`);
+    if (!/unknown mcMode "mci"/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`, { cause: e });
     return;
   }
   throw new Error('expected a throw');
@@ -805,7 +805,7 @@ await run('buildInterpolateFilter({mbSize:2}) → RangeError (ffmpeg needs >= 4)
   try {
     buildInterpolateFilterFn({ fps: 60, mbSize: 2 });
   } catch (e) {
-    if (!(e instanceof RangeError)) throw new Error(`wrong type: ${(e as Error).constructor.name}`);
+    if (!(e instanceof RangeError)) throw new Error(`wrong type: ${(e as Error).constructor.name}`, { cause: e });
     return;
   }
   throw new Error('expected RangeError');
@@ -876,7 +876,7 @@ await run('buildSceneCutArgs({trimStart:-1}) → RangeError', () => {
   try {
     buildSceneCutArgsFn([{ timestamp: 1, sceneNumber: 1 }], { trimStart: -1 });
   } catch (e) {
-    if (!(e instanceof RangeError)) throw new Error(`wrong type: ${(e as Error).constructor.name}`);
+    if (!(e instanceof RangeError)) throw new Error(`wrong type: ${(e as Error).constructor.name}`, { cause: e });
     return;
   }
   throw new Error('expected RangeError');
@@ -923,7 +923,7 @@ await run('buildSilenceRemoveFilter rejects an out-of-range threshold/duration',
     try {
       buildSilenceRemoveFilterFn(opts as never);
     } catch (e) {
-      if (!(e instanceof RangeError)) throw new Error(`${JSON.stringify(opts)}: ${(e as Error).constructor.name}`);
+      if (!(e instanceof RangeError)) throw new Error(`${JSON.stringify(opts)}: ${(e as Error).constructor.name}`, { cause: e });
       continue;
     }
     throw new Error(`expected a throw for ${JSON.stringify(opts)}`);
@@ -976,7 +976,7 @@ await run('buildSegmentArgs("out.ts" without %d) → throws', () => {
   try {
     buildSegmentArgsFn({ input: 'in.mp4', outputPattern: 'out.ts' });
   } catch (e) {
-    if (!/printf-style index/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`);
+    if (!/printf-style index/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`, { cause: e });
     return;
   }
   throw new Error('expected a throw');
@@ -986,7 +986,7 @@ await run('buildSegmentArgs({segmentTime:0}) → RangeError', () => {
   try {
     buildSegmentArgsFn({ input: 'in.mp4', outputPattern: 'seg%03d.ts', segmentTime: 0 });
   } catch (e) {
-    if (!(e instanceof RangeError)) throw new Error(`wrong type: ${(e as Error).constructor.name}`);
+    if (!(e instanceof RangeError)) throw new Error(`wrong type: ${(e as Error).constructor.name}`, { cause: e });
     return;
   }
   throw new Error('expected RangeError');
@@ -1021,8 +1021,8 @@ await run('buildHwUploadFilter({accel:"bogus"}) → throws listing valid accels'
   try {
     buildHwUploadFilterFn({ accel: 'bogus' as never });
   } catch (e) {
-    if (!/Unknown hwaccel "bogus"/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`);
-    if (!/cuda/.test((e as Error).message)) throw new Error('should list valid values');
+    if (!/Unknown hwaccel "bogus"/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`, { cause: e });
+    if (!/cuda/.test((e as Error).message)) throw new Error('should list valid values', { cause: e });
     return;
   }
   throw new Error('expected a throw');
@@ -1061,11 +1061,11 @@ await run('buildHwScaleFilter({accel:"videotoolbox"}) → throws (no GPU scaler 
     buildHwScaleFilterFn({ accel: 'videotoolbox', width: 640, height: 360 });
   } catch (e) {
     const msg = (e as Error).message;
-    if (!/no GPU scaler for "videotoolbox"/.test(msg)) throw new Error(`got: ${msg}`);
+    if (!/no GPU scaler for "videotoolbox"/.test(msg)) throw new Error(`got: ${msg}`, { cause: e });
     if (!/scale_cuda/.test(msg) && !/cuda/.test(msg)) {
-      throw new Error(`should list the available scalers: ${msg}`);
+      throw new Error(`should list the available scalers: ${msg}`, { cause: e });
     }
-    if (!/HwDownloadFilter/.test(msg)) throw new Error(`should suggest the software fallback: ${msg}`);
+    if (!/HwDownloadFilter/.test(msg)) throw new Error(`should suggest the software fallback: ${msg}`, { cause: e });
     return;
   }
   throw new Error('expected a throw');
@@ -1082,7 +1082,7 @@ await run('buildHwScaleFilter({width:0}) → RangeError', () => {
   try {
     buildHwScaleFilterFn({ accel: 'cuda', width: 0, height: 360 });
   } catch (e) {
-    if (!(e instanceof RangeError)) throw new Error(`wrong type: ${(e as Error).constructor.name}`);
+    if (!(e instanceof RangeError)) throw new Error(`wrong type: ${(e as Error).constructor.name}`, { cause: e });
     return;
   }
   throw new Error('expected RangeError');
@@ -1112,7 +1112,7 @@ await run('buildHwFilterChain({gpuFilters:[]}) → throws (never faster than sof
   try {
     buildHwFilterChainFn({ accel: 'cuda', gpuFilters: [] });
   } catch (e) {
-    if (!/gpuFilters is empty/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`);
+    if (!/gpuFilters is empty/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`, { cause: e });
     return;
   }
   throw new Error('expected a throw');
@@ -1154,7 +1154,7 @@ await run('subtitleCodecFor("bogus") → throws listing valid formats', () => {
   try {
     subtitleCodecForFn('bogus' as never);
   } catch (e) {
-    if (!/Unknown subtitle format "bogus"/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`);
+    if (!/Unknown subtitle format "bogus"/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`, { cause: e });
     return;
   }
   throw new Error('expected a throw');
@@ -1208,7 +1208,7 @@ await run('convertSubtitles({shiftSeconds,fixDuration}) → throws (two timing f
       input: p('with_subs.mkv'), output: p('x.srt'), shiftSeconds: 1, fixDuration: true,
     });
   } catch (e) {
-    if (!/cannot both be set/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`);
+    if (!/cannot both be set/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`, { cause: e });
     return;
   }
   throw new Error('expected a throw');
@@ -1220,7 +1220,7 @@ await run('convertSubtitles({shiftSeconds:NaN}) → RangeError', async () => {
       input: p('with_subs.mkv'), output: p('x.srt'), shiftSeconds: Number.NaN,
     });
   } catch (e) {
-    if (!(e instanceof RangeError)) throw new Error(`wrong type: ${(e as Error).constructor.name}`);
+    if (!(e instanceof RangeError)) throw new Error(`wrong type: ${(e as Error).constructor.name}`, { cause: e });
     return;
   }
   throw new Error('expected RangeError');
@@ -1273,7 +1273,7 @@ await run('validateAbrVariants rejects ODD dimensions (MPEG-TS/yuv420p)', () => 
     validateAbrVariantsFn([{ name: 'odd', resolution: '1281x720', videoBitrate: '2M' }]);
   } catch (e) {
     if (!/width of variant "odd" is 1281, which is odd/.test((e as Error).message)) {
-      throw new Error(`got: ${(e as Error).message}`);
+      throw new Error(`got: ${(e as Error).message}`, { cause: e });
     }
     return;
   }
@@ -1284,7 +1284,7 @@ await run('validateAbrVariants rejects odd HEIGHT too', () => {
   try {
     validateAbrVariantsFn([{ name: 'odd', resolution: '1280x721', videoBitrate: '2M' }]);
   } catch (e) {
-    if (!/height of variant "odd" is 721/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`);
+    if (!/height of variant "odd" is 721/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`, { cause: e });
     return;
   }
   throw new Error('expected a throw');
@@ -1301,7 +1301,7 @@ await run('validateAbrVariants rejects a bad resolution / missing bitrate / empt
     try {
       validateAbrVariantsFn([variant as never]);
     } catch (e) {
-      if (!re.test((e as Error).message)) throw new Error(`${JSON.stringify(variant)}: ${(e as Error).message}`);
+      if (!re.test((e as Error).message)) throw new Error(`${JSON.stringify(variant)}: ${(e as Error).message}`, { cause: e });
       continue;
     }
     throw new Error(`expected a throw for ${JSON.stringify(variant)}`);
@@ -1312,7 +1312,7 @@ await run('validateAbrVariants([]) → throws "at least one variant"', () => {
   try {
     validateAbrVariantsFn([]);
   } catch (e) {
-    if (!/at least one variant/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`);
+    if (!/at least one variant/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`, { cause: e });
     return;
   }
   throw new Error('expected a throw');
@@ -1381,7 +1381,7 @@ await run('buildAbrLadderArgs(outputPattern without %v) → throws', () => {
       variants: [{ name: 'x', resolution: '640x360', videoBitrate: '1M' }],
     });
   } catch (e) {
-    if (!/must contain "%v"/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`);
+    if (!/must contain "%v"/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`, { cause: e });
     return;
   }
   throw new Error('expected a throw');
@@ -1394,7 +1394,7 @@ await run('buildAbrLadderArgs rejects odd dimensions too (same rule as the runne
       variants: [{ name: 'odd', resolution: '641x361', videoBitrate: '1M' }],
     });
   } catch (e) {
-    if (!/is odd/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`);
+    if (!/is odd/.test((e as Error).message)) throw new Error(`got: ${(e as Error).message}`, { cause: e });
     return;
   }
   throw new Error('expected a throw');
@@ -1460,7 +1460,7 @@ await run('delogo rejects negative geometry / zero size', () => {
     try {
       delogoFn(opts as never);
     } catch (e) {
-      if (!(e instanceof RangeError)) throw new Error(`${JSON.stringify(opts)}: ${(e as Error).constructor.name}`);
+      if (!(e instanceof RangeError)) throw new Error(`${JSON.stringify(opts)}: ${(e as Error).constructor.name}`, { cause: e });
       continue;
     }
     throw new Error(`expected a throw for ${JSON.stringify(opts)}`);
