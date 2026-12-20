@@ -163,13 +163,6 @@ export interface ConvertSubtitlesOptions {
  * Wraps the three subtitle jobs that keep coming up separately — format
  * conversion, timing correction, and burning — in one call.
  */
-/** Parse an SRT timestamp (HH:MM:SS,mmm) into milliseconds. */
-function srtTimeToMs(stamp: string): number {
-  const m = /^(\d+):(\d{2}):(\d{2})[,.](\d{3})$/.exec(stamp);
-  if (!m) throw new Error(`invalid SRT timestamp "${stamp}"`);
-  return ((Number(m[1]) * 60 + Number(m[2])) * 60 + Number(m[3])) * 1000 + Number(m[4]);
-}
-
 /** Format milliseconds as an SRT timestamp. */
 function msToSrtTime(ms: number): string {
   const pad = (n: number, width = 2) => String(n).padStart(width, '0');
@@ -212,11 +205,14 @@ async function fixDurationsToSrt(
   });
 
   const body = readFileSync(extracted, 'utf8');
-  const endTimes = [...body.matchAll(/-->\s*(\d+:\d{2}:\d{2},\d{3})/g)];
-  const lastEndMs = endTimes.length > 0 ? srtTimeToMs(endTimes[endTimes.length - 1]![1]!) : 0;
+  const cueCount = [...body.matchAll(/^\d+:\d{2}:\d{2},\d{3} --!?> /gm)].length;
+  let lastEndMs = 0;
+  for (const m of body.matchAll(/--!?>\s*(\d+):(\d{2}):(\d{2}),(\d{3})/g)) {
+    lastEndMs = ((Number(m[1]) * 60 + Number(m[2])) * 60 + Number(m[3])) * 1000 + Number(m[4]);
+  }
   writeFileSync(
     extracted,
-    `${body.trimEnd()}\n\n${endTimes.length + 1}\n${msToSrtTime(lastEndMs + 1000)} --> ${msToSrtTime(lastEndMs + 2000)}\nmediaforge sentinel\n`,
+    `${body.trimEnd()}\n\n${cueCount + 1}\n${msToSrtTime(lastEndMs + 1000)} --> ${msToSrtTime(lastEndMs + 2000)}\nmediaforge sentinel\n`,
   );
 
   const fixed = pathMod.join(tmpDir, 'fixed.srt');
