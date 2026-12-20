@@ -1228,7 +1228,11 @@ describe('autoKillOnExit + renice + killAllFFmpeg coverage', () => {
 
   it('autoKillOnExit: handler kills the child and re-raises once, then detaches', () => {
     const killed: string[] = [];
-    const fake: any = { pid: 99999, kill: (sig: string) => killed.push(sig), once: () => {} };
+    const fake = {
+      pid: 99999,
+      kill: (sig: string) => killed.push(sig),
+      once: () => {},
+    } as unknown as Parameters<typeof autoKillOnExit>[0];
     const unregister = autoKillOnExit(fake, 'SIGTERM');
     // The handler is the listener autoKillOnExit registered, invoked directly:
     // process.emit('SIGTERM') would take down the test runner.
@@ -1236,11 +1240,11 @@ describe('autoKillOnExit + renice + killAllFFmpeg coverage', () => {
     const handler = handlers[handlers.length - 1] as () => void;
     const originalKill = process.kill;
     const reRaised: string[] = [];
-    (process as any).kill = (pid: number, sig: string) => { reRaised.push(`${pid}:${sig}`); };
+    process.kill = (pid, sig) => { reRaised.push(`${pid}:${sig}`); return true; };
     try {
       handler();
     } finally {
-      (process as any).kill = originalKill;
+      process.kill = originalKill;
       unregister();
     }
     assert.deepStrictEqual(killed, ['SIGTERM']);

@@ -277,10 +277,12 @@ await run('parseVmafLog rejects a log with no pooled score', () => {
 await run('buildToneMapFilter uses zscale short option names', () => {
   const f = buildToneMapFilter();
   const parts = f.split(',');
-  assert(parts.length === 3, `expected 3 stages: ${f}`);
-  assert(parts[0]!.startsWith('zscale=t=linear'), `stage 1: ${parts[0]}`);
-  assert(/zscale=t=linear[^,]*:p=bt2020/.test(f), `primaries via p=: ${f}`);
+  assert(parts.length === 4, `expected 4 stages: ${f}`);
+  assert(parts[0]!.startsWith('zscale=tin=smpte2084'), `stage 1: ${parts[0]}`);
+  assert(parts[0]!.includes('t=linear'), `stage 1 has no linear conversion: ${parts[0]}`);
+  assert(/zscale=[^,]*:pin=bt2020/.test(f), `input primaries via pin=: ${f}`);
   assert(!/zscale=[^,]*\b(width|height)=/.test(f), `used pixel-size options: ${f}`);
+  assert(f.endsWith('format=yuv420p'), `no yuv420p output: ${f}`);
   assert(Object.keys(TONE_MAP_ALGORITHMS).length === 6, 'TONE_MAP_ALGORITHMS');
 });
 
