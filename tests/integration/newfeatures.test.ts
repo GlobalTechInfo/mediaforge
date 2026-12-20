@@ -968,6 +968,29 @@ await run('removeSilence on a tone with a silent gap → shorter output', async 
   if (!(d1 < d0)) throw new Error(`expected the output to be shorter: ${d0} → ${d1}`);
 });
 
+await run('removeSilence on a video keeps audio and video in sync', async () => {
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error',
+    '-f', 'lavfi', '-i', 'testsrc=duration=3:size=160x90:rate=15',
+    '-i', p('tone_gap.wav'), '-shortest',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', p('av_gap.mp4')]);
+  const probeJson = (file: string) => JSON.parse(
+    execFileSync('ffprobe', ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', file], { encoding: 'utf8' }),
+  ) as { format?: { duration?: string }; streams?: { codec_type?: string; duration?: string }[] };
+  const before = Number(probeJson(p('av_gap.mp4')).format?.duration);
+  await removeSilenceFn({ input: p('av_gap.mp4'), output: p('av_trimmed.mp4'), threshold: -50, minDuration: 0.2 });
+  const info = probeJson(p('av_trimmed.mp4'));
+  const after = Number(info.format?.duration);
+  if (!(after < before - 0.2)) throw new Error(`expected a shorter output: ${before} → ${after}`);
+  const video = info.streams?.find((st) => st.codec_type === 'video');
+  const audio = info.streams?.find((st) => st.codec_type === 'audio');
+  if (video === undefined || audio === undefined) throw new Error('expected both streams in the output');
+  const vd = Number(video.duration);
+  const ad = Number(audio.duration);
+  if (Number.isFinite(vd) && Number.isFinite(ad) && Math.abs(vd - ad) > 0.3) {
+    throw new Error(`A/V desync: video ${vd}s vs audio ${ad}s`);
+  }
+});
+
 await run('buildSegmentArgs forces keyframes at the segment boundaries', () => {
   const args = buildSegmentArgsFn({ input: 'in.mp4', outputPattern: 'seg%03d.ts', segmentTime: 1 });
   const i = args.indexOf('-force_key_frames');

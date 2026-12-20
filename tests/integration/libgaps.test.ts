@@ -147,6 +147,29 @@ await run('concatFiles stream-copies and re-encodes', async () => {
   ok(exists('cat_re.mp4'), 'no re-encoded output');
 });
 
+await run('concatFiles pads a video-only input with bounded silence', async () => {
+  fs.writeFileSync(p('silent.srt'), '');
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error',
+    '-f', 'lavfi', '-i', 'testsrc=duration=2:size=320x180:rate=15',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', p('silent.mp4')]);
+  const proc = await m.concatFiles({ inputs: [p('a.mp4'), p('silent.mp4')], output: p('cat_mixed.mp4') });
+  await new Promise<void>((resolve, reject) => {
+    if (proc.child?.exitCode !== null && proc.child?.exitCode !== undefined) {
+      if (fs.existsSync(p('cat_mixed.mp4'))) resolve();
+      else reject(new Error(`ffmpeg exited with ${proc.child.exitCode}`));
+      return;
+    }
+    proc.emitter.on('end', () => resolve());
+    proc.emitter.on('error', (e: Error) => reject(e));
+  });
+  ok(exists('cat_mixed.mp4'), 'no mixed output');
+  const info = m.probe(p('cat_mixed.mp4'));
+  ok(info.streams.some((st) => st.codec_type === 'audio'), 'padded audio missing');
+  const source = m.getMediaDuration(m.probe(p('a.mp4')));
+  const output = m.getMediaDuration(info);
+  ok(Math.abs(output - (source + 2)) < 0.7, `expected ~${(source + 2).toFixed(2)}s, got ${output.toFixed(2)}s`);
+});
+
 await run('buildConcatList quotes paths and rejects control characters', () => {
   const list = m.buildConcatList([p('a.mp4'), p('b.mp4')]);
   eq(list.split('\n').length, 2, 'line count');
