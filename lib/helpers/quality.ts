@@ -9,6 +9,7 @@
  * Requires a libvmaf-enabled ffmpeg build; `ssim` and `psnr` are always
  * available.
  */
+import { rmSync } from 'node:fs';
 import { runFFmpeg } from '../process/spawn.ts';
 import { resolveBinary } from '../utils/binary.ts';
 
@@ -191,6 +192,8 @@ export interface MeasureQualityOptions {
   binary?: string;
 }
 
+let qualityRunId = 0;
+
 const METRIC_AVAILABLE: Record<QualityMetric, string> = {
   vmaf: 'libvmaf',
   ssim: 'ssim',
@@ -218,8 +221,11 @@ export async function measureQuality(opts: MeasureQualityOptions): Promise<Quali
     throw new Error(`measureQuality: vmaf.target only applies to metric 'vmaf', not '${metric}'`);
   }
 
-  const logFile = `mediaforge-quality-${process.pid}-${Date.now()}.json`;
-  const statsFile = `mediaforge-quality-${process.pid}-${Date.now()}.log`;
+  // Unique per call: two concurrent measurements in the same millisecond used
+  // to share these names and clobber each other.
+  const unique = `mediaforge-quality-${process.pid}-${Date.now()}-${qualityRunId++}`;
+  const logFile = `${unique}.json`;
+  const statsFile = `${unique}.log`;
 
   const filter =
     metric === 'vmaf'
@@ -246,25 +252,14 @@ export async function measureQuality(opts: MeasureQualityOptions): Promise<Quali
     await runFFmpeg({ binary, args });
 
     if (metric === 'vmaf') {
-      const { readFileSync, rmSync } = await import('node:fs');
-      let score: QualityScore;
-      try {
-        score = parseVmafLog(readFileSync(logFile, 'utf8'));
-      } finally {
-        rmSync(logFile, { force: true });
-      }
+      const { readFileSync } = await import('node:fs');
+      const score = parseVmafLog(readFileSync(logFile, 'utf8'));
       assertMinScore(score, minScore, 'vmaf');
       return score;
     }
 
-    const { readFileSync, rmSync } = await import('node:fs');
-    let contents: string;
-    try {
-      contents = readFileSync(statsFile, 'utf8');
-    } finally {
-      rmSync(statsFile, { force: true });
-    }
-    const score = parseStatsFile(contents, metric);
+    const { readFileSync } = await import('node:fs');
+    const score = parseStatsFile(readFileSync(statsFile, 'utf8'), metric);
     assertMinScore(score, minScore, metric);
     return score;
   } catch (e) {
@@ -275,6 +270,10 @@ export async function measureQuality(opts: MeasureQualityOptions): Promise<Quali
       );
     }
     throw e;
+  } finally {
+    // Also on failure: a failed run must not leave the log files behind.
+    rmSync(logFile, { force: true });
+    rmSync(statsFile, { force: true });
   }
 }
 

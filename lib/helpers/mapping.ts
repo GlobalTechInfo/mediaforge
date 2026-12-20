@@ -168,6 +168,9 @@ export function negateMap(spec: StreamSpecifier | string): ['-map', string] {
 
 /**
   * Set stream metadata.
+  *
+  * `fileIndex` is accepted for API compatibility and ignored: the selector is
+  * the OUTPUT stream, `type:streamIndex`, not an input file.
   * @example setStreamMetadata(0, 'a', 0, 'language', 'eng') → ['-metadata:s:a:0', 'language=eng']
   */
   export function setStreamMetadata(
@@ -190,6 +193,9 @@ export function setMetadata(key: string, value: string): ['-metadata', string] {
 
 /**
  * Set stream disposition flags.
+ *
+ * `fileIndex` is accepted for API compatibility and ignored: the selector is
+ * the OUTPUT stream, `type:streamIndex`, not an input file.
  * @example setDisposition(0, 'a', 0, ['default', 'hearing_impaired']) → ['-disposition:a:0', 'default+hearing_impaired']
  */
 export function setDisposition(

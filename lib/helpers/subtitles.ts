@@ -226,7 +226,7 @@ function clampCueEnds(body: string, format: 'srt' | 'ass'): string {
   // A whole SRT timing line, optionally followed by cue settings. Cue text can
   // contain timestamp-shaped lines, so a match alone is not enough - it also
   // has to be where the SRT grammar puts a timing line.
-  const srtTiming = /^(\d+:\d{2}:\d{2},\d{3}) --!?> (\d+:\d{2}:\d{2},\d{3})(?:\s.*)?$/;
+  const srtTiming = /^(\d+:\d{2}:\d{2}[.,]\d{3}) --!?> (\d+:\d{2}:\d{2}[.,]\d{3})(?:\s.*)?$/;
   const assTiming = /^\d+:\d{2}:\d{2}\.\d{2}$/;
   let expectTiming = true;
   lines.forEach((line, index) => {
@@ -248,11 +248,18 @@ function clampCueEnds(body: string, format: 'srt' | 'ass'): string {
     expectTiming = false;
   });
 
+  const sortedStarts = cues.map((c) => c.startMs).sort((a, b) => a - b);
   for (const cue of cues) {
-    const laterStarts = cues.map((c) => c.startMs).filter((start) => start > cue.startMs);
-    if (laterStarts.length === 0) continue;
-    const nextStart = Math.min(...laterStarts);
-    if (cue.endMs <= nextStart) continue;
+    // First start strictly after this cue's, by binary search.
+    let lo = 0;
+    let hi = sortedStarts.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (sortedStarts[mid]! <= cue.startMs) lo = mid + 1;
+      else hi = mid;
+    }
+    const nextStart = sortedStarts[lo];
+    if (nextStart === undefined || cue.endMs <= nextStart) continue;
     const line = lines[cue.line]!;
     if (format === 'ass') {
       const fields = line.split(',');

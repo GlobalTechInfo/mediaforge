@@ -165,6 +165,8 @@ export interface AdaptiveHlsOptions {
   masterPlaylist?: string;
   /** HLS flags */
   hlsFlags?: string;
+  /** Whether the input has an audio stream. Default: true */
+  audio?: boolean;
   binary?: string;
 }
 
@@ -197,6 +199,7 @@ export function adaptiveHls(opts: AdaptiveHlsOptions): FFmpegBuilder {
     segmentPattern = '%v_seg%03d.ts',
     masterPlaylist = 'master.m3u8',
     hlsFlags,
+    audio = true,
     binary,
   } = opts;
 
@@ -220,9 +223,20 @@ export function adaptiveHls(opts: AdaptiveHlsOptions): FFmpegBuilder {
     }
   });
 
+  // Both patterns are substituted per rendition: without %v every variant
+  // would write the same file and the last one would win.
+  if (!variantPlaylist.includes('%v')) {
+    throw new Error(`adaptiveHls: variantPlaylist must contain "%v" (one file per rendition), got "${variantPlaylist}"`);
+  }
+  if (!segmentPattern.includes('%v')) {
+    throw new Error(`adaptiveHls: segmentPattern must contain "%v" (one segment set per rendition), got "${segmentPattern}"`);
+  }
+
   // Build filter_complex: split video to N scaled streams + split audio to N streams
   const vSplit = `[0:v]split=${variants.length}${variants.map((_, i) => `[v${i}]`).join('')}`;
-  const aSplit = `[0:a]asplit=${variants.length}${variants.map((_, i) => `[a${i}]`).join('')}`;
+  const aSplit = audio
+    ? `[0:a]asplit=${variants.length}${variants.map((_, i) => `[a${i}]`).join('')}`
+    : null;
   const scaleFilters = variants.map((v, i) => {
     const parts = v.resolution.replace('x', ':').split(':');
     // Number('') is 0, not NaN, so an incomplete value like "1920x" used to
@@ -237,7 +251,7 @@ export function adaptiveHls(opts: AdaptiveHlsOptions): FFmpegBuilder {
     return `[v${i}]scale=${w ?? '-2'}:${h ?? '-2'}[vout${i}]`;
   });
 
-  const filterComplex = [vSplit, aSplit, ...scaleFilters].join(';');
+  const filterComplex = [vSplit, ...(aSplit !== null ? [aSplit] : []), ...scaleFilters].join(';');
 
   const builder = new FFmpegBuilder(input)
     .overwrite()
@@ -250,35 +264,36 @@ export function adaptiveHls(opts: AdaptiveHlsOptions): FFmpegBuilder {
   ]));
   for (const dir of dirs) mkdirSync(dir, { recursive: true });
 
-  // Map each variant stream to an output
-  for (let i = 0; i < variants.length; i++) {
-    const variant = variants[i];
-    if (variant === undefined) continue;
-    const outputPlaylist = `${outputDir}/${variantPlaylist.replace('%v', variant.label)}`;
-    const segmentFile = `${outputDir}/${segmentPattern.replace('%v', variant.label)}`;
+  // One HLS output for the whole ladder. Previously every variant had its own
+  // output and each wrote the same master playlist via -master_pl_name, so the
+  // master listed only the last variant. -var_stream_map groups all renditions
+  // in one HLS session and writes the master once.
+  const streamMap = variants.map((v, i) =>
+    audio ? `v:${i},a:${i},name:${v.label}` : `v:${i},name:${v.label}`,
+  );
 
-    builder
-      .output(outputPlaylist)
-      .outputFormat('hls')
-      .map(`[vout${i}]`)
-      .map(`[a${i}]`)
-      .videoCodec(videoCodec)
-      .videoBitrate(variant.videoBitrate)
-      .audioCodec(audioCodec)
-      .audioBitrate(variant.audioBitrate ?? '128k');
+  builder
+    .output(`${outputDir}/${variantPlaylist}`)
+    .outputFormat('hls')
+    .videoCodec(videoCodec)
+    .addOutputOption('-hls_time', String(segmentDuration))
+    .addOutputOption('-hls_list_size', '0')
+    .addOutputOption('-hls_segment_filename', `${outputDir}/${segmentPattern}`)
+    .addOutputOption('-force_key_frames', `expr:gte(t,n_forced*${segmentDuration})`)
+    .addOutputOption('-sc_threshold', '0')
+    .addOutputOption('-var_stream_map', streamMap.join(' '))
+    .addOutputOption('-master_pl_name', masterPlaylist);
 
-    if (variant.crf !== undefined) builder.crf(variant.crf);
-
-    builder
-      .addOutputOption('-hls_time', String(segmentDuration))
-      .addOutputOption('-hls_list_size', '0')
-      .addOutputOption('-hls_segment_filename', segmentFile)
-      .addOutputOption('-force_key_frames', `expr:gte(t,n_forced*${segmentDuration})`)
-      .addOutputOption('-sc_threshold', '0');
-
-    if (hlsFlags !== undefined) builder.addOutputOption('-hls_flags', hlsFlags);
-    builder.addOutputOption('-master_pl_name', masterPlaylist);
+  if (audio) builder.audioCodec(audioCodec);
+  for (const [i, variant] of variants.entries()) {
+    builder.map(`[vout${i}]`);
+    if (audio) builder.map(`[a${i}]`);
+    builder.addOutputOption(`-b:v:${i}`, variant.videoBitrate);
+    if (variant.crf !== undefined) builder.addOutputOption(`-crf:v:${i}`, String(variant.crf));
+    if (audio && variant.audioBitrate !== undefined) builder.addOutputOption(`-b:a:${i}`, variant.audioBitrate);
   }
+
+  if (hlsFlags !== undefined) builder.addOutputOption('-hls_flags', hlsFlags);
 
   if (binary !== undefined) builder.setBinary(binary);
   return builder;

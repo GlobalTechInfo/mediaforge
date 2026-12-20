@@ -21,7 +21,7 @@ export type { ValidationIssue };
  * of those produces a false failure.
  */
 const NON_PATH_INPUT =
-  /^(https?|rtmp|rtsp|rtp|srt|udp|tcp|file|crypto|concat|subfile|async|lavfi|color|testsrc|anullsrc|pipe|data|movie|fbdev|v4l2|rawvideo|thumbnail|amovie|audio|video|cdda|oss|tee|zmq|bluray|jack|pulse|openal|libav|avfoundation|bktr|dv|jack|sdl|gd|bmp|mjpeg|png_pipe|yuv4mpegpipe|apng|webp_pipe|ivf|md5|framemd5|tee)/i;
+  /^(?:(?:https?|rtmp|rtsp|rtp|srt|udp|tcp|file|crypto|concat|subfile|async|lavfi|pipe|data|movie|fbdev|v4l2|rawvideo|thumbnail|amovie|audio|video|cdda|oss|tee|zmq|bluray|jack|pulse|openal|libav|avfoundation|bktr|dv|sdl|gd|bmp|mjpeg|png_pipe|yuv4mpegpipe|apng|webp_pipe|ivf|md5|framemd5):|(?:color|testsrc|anullsrc)(?:=|$))/i;
 
 /**
  * Is this input something ffmpeg resolves itself rather than a local file?

@@ -55,9 +55,7 @@ async function executeTimestamps(opts: ScreenshotOptions, timestamps: (string | 
   for (let i = 0; i < timestamps.length; i++) {
     const ts = timestamps[i]!;
     const ext = path.extname(filename) || '.png';
-    const base = path.basename(filename, ext);
-    const outName = base.replace(/%\d*(?:\.\d*)?[diouxX]/g, String(i + 1).padStart(4, '0')) + ext;
-    const outPath = path.join(folder, outName);
+    const outPath = path.join(folder, buildTimestampFilename(filename, i + 1, ext));
 
     const args: string[] = ['-y', '-ss', String(toSeconds(ts)), '-i', input, '-vframes', '1'];
     if (size) args.push('-s', size);
@@ -282,10 +280,15 @@ export async function extractFrames(opts: ExtractFramesOptions): Promise<Extract
 
   args.push('-i', input);
 
-  if (endTime !== undefined && startTime !== undefined) {
+  if (endTime !== undefined) {
     const end = typeof endTime === 'number' ? endTime : toSeconds(endTime);
-    const start = typeof startTime === 'number' ? startTime : toSeconds(startTime);
-    if (end > start) args.push('-t', String(end - start));
+    if (startTime === undefined) {
+      // Without a seek, -to is an absolute timestamp and needs no arithmetic.
+      args.push('-to', String(end));
+    } else {
+      const start = typeof startTime === 'number' ? startTime : toSeconds(startTime);
+      if (end > start) args.push('-t', String(end - start));
+    }
   }
 
   args.push('-vf', `fps=${fps}`);
@@ -304,6 +307,9 @@ export async function extractFrames(opts: ExtractFramesOptions): Promise<Extract
 
   args.push(outputPattern);
 
+  // Frames from an earlier run in the same folder must not be returned as if
+  // this run produced them.
+  const startedAt = Date.now();
   await new Promise<void>((resolve, reject) => {
     const proc = spawnFFmpeg({ binary, args });
     proc.emitter.on('end', resolve);
@@ -313,8 +319,11 @@ export async function extractFrames(opts: ExtractFramesOptions): Promise<Extract
   // Find all created frame files
   const files = fs.readdirSync(folder)
     .filter(f => f.startsWith(base.replace(/%0?\d*d/, '')) && f.endsWith(ext))
-    .sort()
-    .map(f => path.join(folder, f));
+    .map(f => path.join(folder, f))
+    .filter(f => {
+      try { return fs.statSync(f).mtimeMs >= startedAt; } catch { return false; }
+    })
+    .sort();
 
   if (files.length === 0) {
     throw new Error('No frames were extracted');
@@ -344,10 +353,15 @@ export function buildExtractFramesArgs(
 
   args.push('-i', input);
 
-  if (endTime !== undefined && startTime !== undefined) {
+  if (endTime !== undefined) {
     const end = typeof endTime === 'number' ? endTime : toSeconds(endTime);
-    const start = typeof startTime === 'number' ? startTime : toSeconds(startTime);
-    if (end > start) args.push('-t', String(end - start));
+    if (startTime === undefined) {
+      // Without a seek, -to is an absolute timestamp and needs no arithmetic.
+      args.push('-to', String(end));
+    } else {
+      const start = typeof startTime === 'number' ? startTime : toSeconds(startTime);
+      if (end > start) args.push('-t', String(end - start));
+    }
   }
 
   args.push('-vf', `fps=${fps}`);

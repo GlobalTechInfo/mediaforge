@@ -275,6 +275,7 @@ export function atrim(chain: FilterChain, opts: AtrimOptions): FilterChain {
   if (opts.duration !== undefined) named['duration'] = opts.duration;
   if (opts.start_pts !== undefined) named['start_pts'] = opts.start_pts;
   if (opts.end_pts !== undefined) named['end_pts'] = opts.end_pts;
+  if (opts.end_sample !== undefined) named['end_sample'] = opts.end_sample;
   return chain.add({ name: 'atrim', positional: [], named });
 }
 
@@ -395,6 +396,7 @@ export function dynaudnorm(chain: FilterChain, opts: DynaudnormOptions = {}): Fi
   if (opts.threshold !== undefined) named['t'] = opts.threshold;
   if (opts.coupling !== undefined) named['n'] = opts.coupling ? 1 : 0;
   if (opts.correctdc !== undefined) named['c'] = opts.correctdc ? 1 : 0;
+  if (opts.altboundary !== undefined) named['b'] = opts.altboundary ? 1 : 0;
   return chain.add({ name: 'dynaudnorm', positional: [], named });
 }
 
@@ -423,6 +425,7 @@ export function compand(chain: FilterChain, opts: CompandOptions = {}): FilterCh
   if (opts.points !== undefined) named['points'] = opts.points;
   if (opts.soft_knee !== undefined) named['soft_knee'] = opts.soft_knee;
   if (opts.gain !== undefined) named['gain'] = opts.gain;
+  if (opts.initial_volume !== undefined) named['volume'] = opts.initial_volume;
   if (opts.delay !== undefined) named['delay'] = opts.delay;
   return chain.add({ name: 'compand', positional: [], named });
 }

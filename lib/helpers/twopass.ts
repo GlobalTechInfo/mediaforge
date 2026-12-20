@@ -53,6 +53,7 @@ export async function twoPassEncode(opts: TwoPassOptions): Promise<void> {
 
   try {
     tmpDir = mkdtempSync(join(tmpdir(), 'mediaforge-twopass-'));
+    const ownsPasslog = opts.passlogfile === undefined;
     passlog = opts.passlogfile ?? join(tmpDir, 'passlog');
 
     // Write pass 1 to a real temp MKV instead of -f null /dev/null.
@@ -104,9 +105,12 @@ export async function twoPassEncode(opts: TwoPassOptions): Promise<void> {
     await runSpawn(binary, pass2Args);
     opts.onPass2Complete?.();
 
-    // Clean up pass log files after successful encode
-    for (const suffix of ['-0.log', '-0.log.mbtree']) {
-      try { rmSync(passlog + suffix, { force: true }); } catch { /* ok */ }
+    // Clean up pass log files after successful encode - but only the ones
+    // this function created; a caller-supplied passlogfile may be reused.
+    if (ownsPasslog) {
+      for (const suffix of ['-0.log', '-0.log.mbtree']) {
+        try { rmSync(passlog + suffix, { force: true }); } catch { /* ok */ }
+      }
     }
   } finally {
     if (tmpDir !== undefined && existsSync(tmpDir)) rmSync(tmpDir, { recursive: true, force: true });

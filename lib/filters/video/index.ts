@@ -216,6 +216,7 @@ function _drawtextImpl(chain: FilterChain, opts: DrawtextOptions): FilterChain {
   if (opts.line_spacing !== undefined) named['line_spacing'] = opts.line_spacing;
   if (opts.enable !== undefined) named['enable'] = opts.enable;
   if (opts.expansion !== undefined) named['expansion'] = opts.expansion;
+  if (opts.tc24hmax !== undefined) named['tc24hmax'] = opts.tc24hmax ? 1 : 0;
   if (opts.text_align !== undefined) named['text_align'] = opts.text_align;
   return chain.add({ name: 'drawtext', positional: [], named });
 }
@@ -541,6 +542,9 @@ export function unsharp(chain: FilterChain, opts: UnsharpOptions = {}): FilterCh
   if (opts.cx !== undefined) named['cx'] = opts.cx;
   if (opts.cy !== undefined) named['cy'] = opts.cy;
   if (opts.ca !== undefined) named['ca'] = opts.ca;
+  if (opts.ax !== undefined) named['ax'] = opts.ax;
+  if (opts.ay !== undefined) named['ay'] = opts.ay;
+  if (opts.aa !== undefined) named['aa'] = opts.aa;
   return chain.add({ name: 'unsharp', positional: [], named });
 }
 
@@ -551,7 +555,7 @@ export interface GblurOptions {
   steps?: number;
   /** Plane filter flags: 0x1=Y 0x2=U 0x4=V 0x8=A */
   planes?: number;
-  /** Horizontal sigma (overrides sigma) */
+  /** Vertical sigma (overrides sigma) */
   sigmaV?: number;
 }
 
@@ -585,6 +589,8 @@ export function boxblur(chain: FilterChain, opts: BoxblurOptions = {}): FilterCh
   if (opts.luma_power !== undefined) named['luma_power'] = opts.luma_power;
   if (opts.chroma_radius !== undefined) named['chroma_radius'] = opts.chroma_radius;
   if (opts.chroma_power !== undefined) named['chroma_power'] = opts.chroma_power;
+  if (opts.alpha_radius !== undefined) named['alpha_radius'] = opts.alpha_radius;
+  if (opts.alpha_power !== undefined) named['alpha_power'] = opts.alpha_power;
   return chain.add({ name: 'boxblur', positional: [], named });
 }
 
@@ -798,6 +804,7 @@ export function tile(chain: FilterChain, opts: TileOptions): FilterChain {
   if (opts.padding !== undefined) named['padding'] = opts.padding;
   if (opts.color !== undefined) named['color'] = opts.color;
   if (opts.overlap !== undefined) named['overlap'] = opts.overlap;
+  if (opts.init_padding !== undefined) named['init_padding'] = opts.init_padding;
   return chain.add({ name: 'tile', positional: [opts.layout], named });
 }
 

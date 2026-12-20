@@ -1,6 +1,6 @@
 import { spawnFFmpeg, runFFmpeg } from '../process/spawn.ts';
 import { resolveBinary } from '../utils/binary.ts';
-import { escapeDrawtextValue } from '../utils/filter.ts';
+import { escapeDrawtextValue, escapeFilterValue } from '../utils/filter.ts';
 
 // ─── detectSilence ─────────────────────────────────────────────────────
 
@@ -136,13 +136,12 @@ export function detectScenes(opts: DetectScenesOptions): Promise<SceneChange[]> 
     // is the only place the score is actually reported. `showinfo` does not
     // print the scene score at all, so filtering on the word "scene" in its
     // output never matched anything.
-    '-vf', `select='gt(scene,${threshold})',metadata=print`,
+    // metadata=print writes to stderr, which the parser below reads; a second
+    // metadata filter writes the same lines to the requested file. The
+    // ffmetadata muxer cannot carry them - it only carries container metadata.
+    '-vf', `select='gt(scene,${threshold})',metadata=print${sceneList ? `,metadata=mode=print:file=${escapeFilterValue(sceneList)}` : ''}`,
     '-f', 'null', '-',
   ];
-
-  if (sceneList) {
-    args.push('-f', 'ffmetadata', sceneList);
-  }
 
   return new Promise<SceneChange[]>((resolve, reject) => {
     const proc = spawnFFmpeg({ binary, args });

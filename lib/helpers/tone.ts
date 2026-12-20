@@ -118,12 +118,14 @@ export function buildToneMapFilter(options: ToneMapFilterOptions = {}): string {
     // NOTE the short option names: zscale uses w/h for pixel dimensions and
     // t/p/m/r for transfer/primaries/matrix/range. `width=bt2020` is a pixel
     // size, not a colour space, and ffmpeg rejects it as "Invalid size".
+    // tin/pin/min describe the INPUT; t/p/m/r describe the output. Setting
+    // t= twice kept the last one (PQ), so the tonemap never saw linear light.
     chain.push(
-      `zscale=t=linear:npl=${peak}:` +
-        `p=${HDR_SOURCE_PROPERTIES['color_primaries']}:` +
-        `t=${HDR_SOURCE_PROPERTIES['color_trc']}:` +
-        `r=tv:` +
-        `m=${HDR_SOURCE_PROPERTIES['colorspace']}`,
+      `zscale=tin=${HDR_SOURCE_PROPERTIES['color_trc']}:` +
+        `pin=${HDR_SOURCE_PROPERTIES['color_primaries']}:` +
+        `min=${HDR_SOURCE_PROPERTIES['colorspace']}:` +
+        `rin=tv:` +
+        `t=linear:npl=${peak}`,
     );
   }
 
@@ -137,7 +139,9 @@ export function buildToneMapFilter(options: ToneMapFilterOptions = {}): string {
   chain.push(tm.join(':'));
 
   // Convert the tone-mapped result back to the target space and tag it as SDR.
-  chain.push(`zscale=t=${output}:p=${output}:m=${output}:r=tv`);
+  chain.push(`zscale=t=${output}:p=${output}:m=${output}:r=tv:npl=${targetPeak}`);
+  // 4:2:0 is what every SDR deliverable expects, and tonemap can emit 4:4:4.
+  chain.push('format=yuv420p');
 
   return chain.join(',');
 }

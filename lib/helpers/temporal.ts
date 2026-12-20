@@ -6,11 +6,14 @@
  * `detectScenes()` / `detectSilence()` in `normalize.ts` — the analysis helpers
  * tell you *where* something happens, these act on it.
  */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { spawnFFmpeg, runFFmpeg } from '../process/spawn.ts';
 import { resolveBinary } from '../utils/binary.ts';
 import { FFmpegBuilder } from '../FFmpeg.ts';
 import { parseAllProgress } from '../process/progress.ts';
-import { detectScenes, type SceneChange } from './normalize.ts';
+import { detectScenes, detectSilence, type SceneChange } from './normalize.ts';
 import type { SilenceSegment } from './normalize.ts';
 import { probeAsync } from '../probe/ffprobe.ts';
 import { resolveProbe } from '../utils/binary.ts';
@@ -67,6 +70,8 @@ export interface InterpolateOptions {
   audioCodec?: string;
   binary?: string;
   onProgress?: (percent: number) => void;
+  /** Per-encode time limit in milliseconds. Default: 3600000 (1 hour) */
+  timeoutMs?: number;
 }
 
 const INTERP_METHODS: readonly InterpolationMethod[] = ['mci', 'blend', 'dup'];
@@ -133,6 +138,7 @@ export async function interpolateFrames(opts: InterpolateOptions): Promise<void>
     audioCodec = 'aac',
     binary = resolveBinary(),
     onProgress,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
   } = opts;
 
   const filterOpts: Parameters<typeof buildInterpolateFilter>[0] = { fps, method, mbSize };
@@ -148,23 +154,20 @@ export async function interpolateFrames(opts: InterpolateOptions): Promise<void>
       binary,
       args: buildArgs(input, output, filter, videoCodec, audioCodec),
       parseProgress: true,
+      timeout: timeoutMs,
       ...await durationUs(input),
     });
     proc.emitter.on('progress', info => {
       if (info.percent !== undefined) onProgress(info.percent);
     });
     await new Promise<void>((resolve, reject) => {
-      let settled = false;
-      const timer = setTimeout(() => {
-        if (!settled) { settled = true; proc.kill(); reject(new Error('interpolateFrames timed out')); }
-      }, 3_600_000);
-      proc.emitter.on('end', () => { if (!settled) { settled = true; clearTimeout(timer); resolve(); } });
-      proc.emitter.on('error', e => { if (!settled) { settled = true; clearTimeout(timer); reject(e); } });
+      proc.emitter.on('end', resolve);
+      proc.emitter.on('error', reject);
     });
     return;
   }
 
-  await runFFmpeg({ binary, args: buildArgs(input, output, filter, videoCodec, audioCodec) });
+  await runFFmpeg({ binary, timeout: timeoutMs, args: buildArgs(input, output, filter, videoCodec, audioCodec) });
 }
 
 function buildArgs(input: string, output: string, filter: string, videoCodec: string, audioCodec: string): string[] {
@@ -192,40 +195,100 @@ export interface CutToScenesOptions {
   audioCodec?: string;
   binary?: string;
   onProgress?: (percent: number) => void;
+  /** Per-encode time limit in milliseconds. Default: 3600000 (1 hour) */
+  timeoutMs?: number;
+}
+
+/** Default per-encode time limit. */
+const DEFAULT_TIMEOUT_MS = 3_600_000;
+
+/**
+ * Encode each window separately, then concatenate the segments.
+ *
+ * One ffmpeg invocation applies only the last `-ss`/`-to` pair, so every window
+ * gets its own encode. Segments share codecs and settings, which is what makes
+ * the final `-c copy` concat safe.
+ */
+async function encodeWindowsAndConcat(
+  input: string,
+  output: string,
+  windows: string[][],
+  opts: { videoCodec: string; audioCodec?: string; binary: string; timeoutMs: number; onProgress?: (percent: number) => void },
+): Promise<void> {
+  const { videoCodec, audioCodec, binary, timeoutMs, onProgress } = opts;
+  const extension = path.extname(output) || '.mp4';
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'mediaforge-windows-'));
+  try {
+    const segments: string[] = [];
+    for (const [index, window] of windows.entries()) {
+      const segment = path.join(tmpDir, `segment-${index}${extension}`);
+      await runFFmpeg({
+        binary,
+        timeout: timeoutMs,
+        args: [
+          '-y', ...window, '-i', input, '-map', '0',
+          '-c:v', videoCodec,
+          ...(audioCodec === undefined ? ['-an'] : ['-c:a', audioCodec]),
+          segment,
+        ],
+      });
+      segments.push(segment);
+      onProgress?.(((index + 1) / windows.length) * 100);
+    }
+    const list = path.join(tmpDir, 'concat.txt');
+    writeFileSync(list, segments.map(seg => `file '${seg.replaceAll("'", "'\\''")}'`).join('\n') + '\n');
+    await runFFmpeg({
+      binary,
+      timeout: timeoutMs,
+      args: ['-y', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', output],
+    });
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
 }
 
 /**
- * Build the `-ss`/`-to` seek arguments for a set of scene windows.
+ * Build one `-ss`/`-to` argument list per scene window.
  *
  * A scene-change list marks the *boundaries* between scenes, so the windows are
- * `[0, s0], [s0, s1], …, [sn, end]` — the clip before the first boundary runs
- * from the start of the file, not from the boundary.
+ * `[0, s0], [s0, s1], …, [sn, end]` - the clip before the first boundary runs
+ * from the start of the file, and the clip after the last one runs to `endTime`
+ * (or to the end of the file when it is omitted).
  *
  * `trimStart` shortens each window from its end, which is what you want for
  * dropping the static tail that usually follows a hard cut.
+ *
+ * Each window has to be encoded separately: one ffmpeg invocation with several
+ * `-ss`/`-to` pairs applies only the last pair.
  *
  * Exported separately so the exact cuts can be asserted without running ffmpeg.
  */
 export function buildSceneCutArgs(
   scenes: SceneChange[],
   opts: { trimStart?: number; endTime?: number } = {},
-): string[] {
+): string[][] {
   const { trimStart = 0, endTime } = opts;
   if (trimStart < 0) throw new RangeError(`buildSceneCutArgs: trimStart must be >= 0, got ${trimStart}`);
 
   // Boundaries in ascending order, de-duplicated.
   const bounds = [...new Set(scenes.map(s => s.timestamp))].sort((a, b) => a - b);
 
-  const args: string[] = [];
+  const windows: string[][] = [];
   let start = 0;
   for (const boundary of bounds) {
+    if (endTime !== undefined && start >= endTime) break;
     const end = endTime !== undefined ? Math.min(boundary, endTime) : boundary;
     if (end - trimStart > start) {
-      args.push('-ss', start.toFixed(3), '-to', (end - trimStart).toFixed(3));
+      windows.push(['-ss', start.toFixed(3), '-to', (end - trimStart).toFixed(3)]);
     }
     start = end;
   }
-  return args;
+  if (endTime === undefined) {
+    windows.push(['-ss', start.toFixed(3)]);
+  } else if (endTime - trimStart > start) {
+    windows.push(['-ss', start.toFixed(3), '-to', (endTime - trimStart).toFixed(3)]);
+  }
+  return windows;
 }
 
 /**
@@ -245,6 +308,7 @@ export async function cutToScenes(opts: CutToScenesOptions): Promise<void> {
     audioCodec = 'aac',
     binary = resolveBinary(),
     onProgress,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
   } = opts;
 
   const scenes = await detectScenes({ input, threshold, binary });
@@ -252,35 +316,25 @@ export async function cutToScenes(opts: CutToScenesOptions): Promise<void> {
     throw new Error('cutToScenes: no scene changes were detected, so there is nothing to cut');
   }
 
-  const args = buildSceneCutArgs(
+  // Bound the final window so trimStart applies to it too.
+  const { totalDurationUs } = await durationUs(input);
+  const effectiveEnd = endTime ?? (totalDurationUs !== undefined ? totalDurationUs / 1_000_000 : undefined);
+
+  const windows = buildSceneCutArgs(
     scenes,
-    endTime !== undefined ? { trimStart, endTime } : { trimStart },
+    effectiveEnd !== undefined ? { trimStart, endTime: effectiveEnd } : { trimStart },
   );
-  if (args.length === 0) {
+  if (windows.length === 0) {
     throw new Error('cutToScenes: every detected window was empty after trimming');
   }
 
-  const runArgs = [
-    '-y', '-i', input,
-    ...args,
-    '-c:v', videoCodec,
-    '-c:a', audioCodec,
-    '-map', '0',
-    output,
-  ];
-
-  if (onProgress) {
-    const proc = spawnFFmpeg({ binary, args: runArgs, parseProgress: true, ...await durationUs(input) });
-    proc.emitter.on('progress', i => { if (i.percent !== undefined) onProgress(i.percent); });
-    await new Promise<void>((resolve, reject) => {
-      let settled = false;
-      const timer = setTimeout(() => { if (!settled) { settled = true; proc.kill(); reject(new Error('cutToScenes timed out')); } }, 3_600_000);
-      proc.emitter.on('end', () => { if (!settled) { settled = true; clearTimeout(timer); resolve(); } });
-      proc.emitter.on('error', e => { if (!settled) { settled = true; clearTimeout(timer); reject(e); } });
-    });
-    return;
-  }
-  await runFFmpeg({ binary, args: runArgs });
+  await encodeWindowsAndConcat(input, output, windows, {
+    videoCodec,
+    audioCodec,
+    binary,
+    timeoutMs,
+    ...(onProgress !== undefined ? { onProgress } : {}),
+  });
 }
 
 // ─── Silence removal ─────────────────────────────────────────────────────────
@@ -298,6 +352,8 @@ export interface RemoveSilenceOptions {
   audioCodec?: string;
   binary?: string;
   onProgress?: (percent: number) => void;
+  /** Per-encode time limit in milliseconds. Default: 3600000 (1 hour) */
+  timeoutMs?: number;
 }
 
 /** Build the `silenceremove` filter from a threshold and duration. */
@@ -331,7 +387,41 @@ export async function removeSilence(opts: RemoveSilenceOptions): Promise<void> {
     audioCodec = 'aac',
     binary = resolveBinary(),
     onProgress,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
   } = opts;
+
+  // With a video stream, the audio-only silenceremove would shorten just the
+  // audio and leave the video at its original length, desyncing the two. Cut
+  // both streams at the silence boundaries instead.
+  let hasVideo = false;
+  let totalSeconds: number | undefined;
+  try {
+    const info = await probeAsync(input, { binary: resolveProbe() });
+    hasVideo = (info.streams ?? []).some(stream => stream.codec_type === 'video');
+    totalSeconds = info.format?.duration !== undefined ? parseFloat(info.format.duration) : undefined;
+  } catch { /* fall back to the filter path */ }
+
+  if (hasVideo && totalSeconds !== undefined && Number.isFinite(totalSeconds)) {
+    const silences = await detectSilence({ input, threshold, duration: minDuration, binary });
+    const windows: string[][] = [];
+    let cursor = 0;
+    for (const silence of silences) {
+      if (silence.start > cursor) windows.push(['-ss', cursor.toFixed(3), '-to', silence.start.toFixed(3)]);
+      cursor = Math.max(cursor, silence.end);
+    }
+    if (totalSeconds > cursor) windows.push(['-ss', cursor.toFixed(3), '-to', totalSeconds.toFixed(3)]);
+    if (windows.length === 0) {
+      throw new Error('removeSilence: every window was silent, so there is nothing left');
+    }
+    await encodeWindowsAndConcat(input, output, windows, {
+      videoCodec,
+      ...(videoOnly ? {} : { audioCodec }),
+      binary,
+      timeoutMs,
+      ...(onProgress !== undefined ? { onProgress } : {}),
+    });
+    return;
+  }
 
   const filter = buildSilenceRemoveFilter({ threshold, minDuration });
   const args = [
@@ -343,17 +433,15 @@ export async function removeSilence(opts: RemoveSilenceOptions): Promise<void> {
   ];
 
   if (onProgress) {
-    const proc = spawnFFmpeg({ binary, args, parseProgress: true, ...await durationUs(input) });
+    const proc = spawnFFmpeg({ binary, args, parseProgress: true, timeout: timeoutMs, ...await durationUs(input) });
     proc.emitter.on('progress', i => { if (i.percent !== undefined) onProgress(i.percent); });
     await new Promise<void>((resolve, reject) => {
-      let settled = false;
-      const timer = setTimeout(() => { if (!settled) { settled = true; proc.kill(); reject(new Error('removeSilence timed out')); } }, 3_600_000);
-      proc.emitter.on('end', () => { if (!settled) { settled = true; clearTimeout(timer); resolve(); } });
-      proc.emitter.on('error', e => { if (!settled) { settled = true; clearTimeout(timer); reject(e); } });
+      proc.emitter.on('end', resolve);
+      proc.emitter.on('error', reject);
     });
     return;
   }
-  await runFFmpeg({ binary, args });
+  await runFFmpeg({ binary, timeout: timeoutMs, args });
 }
 
 // ─── Segmented output ────────────────────────────────────────────────────────

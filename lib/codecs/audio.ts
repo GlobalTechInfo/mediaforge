@@ -144,6 +144,7 @@ export function aacToArgs(opts: AacOptions): string[] {
   if (opts.sampleRate !== undefined) args.push('-ar', String(opts.sampleRate));
   if (opts.channels !== undefined) args.push('-ac', String(opts.channels));
   if (opts.channelLayout !== undefined) args.push('-channel_layout', opts.channelLayout);
+  if (opts.sampleFmt !== undefined) args.push('-sample_fmt', opts.sampleFmt);
   if (opts.profile !== undefined) args.push('-profile:a', opts.profile);
   return args;
 }
@@ -174,6 +175,7 @@ export function mp3ToArgs(opts: LibMp3LameOptions): string[] {
   if (opts.qscale !== undefined) args.push('-q:a', String(opts.qscale));
   if (opts.bitrate !== undefined) args.push('-b:a', `${opts.bitrate}k`);
   if (opts.compressionLevel !== undefined) args.push('-compression_level', String(opts.compressionLevel));
+  if (opts.reservoir !== undefined) args.push('-reservoir', opts.reservoir ? '1' : '0');
   if (opts.jointStereo !== undefined) args.push('-joint_stereo', opts.jointStereo ? '1' : '0');
   if (opts.sampleRate !== undefined) args.push('-ar', String(opts.sampleRate));
   if (opts.channels !== undefined) args.push('-ac', String(opts.channels));
@@ -252,6 +254,8 @@ export function eac3ToArgs(opts: Eac3Options = {}): string[] {
   const args: string[] = ['-c:a', 'eac3'];
   if (opts.bitrate !== undefined) args.push('-b:a', `${opts.bitrate}k`);
   if (opts.dialNorm !== undefined) args.push('-dialnorm', String(opts.dialNorm));
+  if (opts.mixLevel !== undefined) args.push('-mixing_level', String(opts.mixLevel));
+  if (opts.roomType !== undefined) args.push('-room_type', opts.roomType);
   if (opts.centerMixLevel !== undefined) args.push('-center_mixlev', String(opts.centerMixLevel));
   if (opts.surroundMixLevel !== undefined) args.push('-surround_mixlev', String(opts.surroundMixLevel));
   return args;
@@ -288,6 +292,8 @@ export interface VorbisOptions {
   minrate?: number;
   /** Maximum bitrate in kbps */
   maxrate?: number;
+  /** Cutoff frequency in Hz */
+  cutoff?: number;
 }
 
 export function vorbisToArgs(opts: VorbisOptions = {}): string[] {
@@ -301,6 +307,7 @@ export function vorbisToArgs(opts: VorbisOptions = {}): string[] {
   } else if (opts.bitrate !== undefined) args.push('-b:a', `${opts.bitrate}k`);
   if (opts.minrate !== undefined && opts.qscale === undefined) args.push('-minrate', `${opts.minrate}k`);
   if (opts.maxrate !== undefined && opts.qscale === undefined) args.push('-maxrate', `${opts.maxrate}k`);
+  if (opts.cutoff !== undefined) args.push('-cutoff', String(opts.cutoff));
   return args;
 }
 

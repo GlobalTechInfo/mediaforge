@@ -69,6 +69,7 @@ export function nvencToArgs(opts: NvencOptions, codec = 'h264_nvenc'): string[] 
   if (opts.bufsize !== undefined) args.push('-bufsize', `${opts.bufsize}k`);
   if (opts.cq !== undefined) args.push('-cq', String(opts.cq));
   if (opts.qpI !== undefined) args.push('-qp_i', String(opts.qpI));
+  if (opts.qpP !== undefined) args.push('-qp_p', String(opts.qpP));
   if (opts.qpB !== undefined) args.push('-qp_b', String(opts.qpB));
   if (opts.bFrames !== undefined) args.push('-bf', String(opts.bFrames));
   if (opts.refs !== undefined) args.push('-refs', String(opts.refs));
