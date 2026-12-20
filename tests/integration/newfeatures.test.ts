@@ -1305,6 +1305,19 @@ await run('fixSubtitleDuration keeps ASS layout while fixing durations', async (
   if (!/Dialogue: 0,0:00:03\.00,0:00:03\.90,/.test(body)) throw new Error('last cue was dropped');
 });
 
+await run('fixSubtitleDuration leaves arrow-shaped cue text alone', async () => {
+  fs.writeFileSync(p('tricky.srt'), [
+    '1', '00:00:00,500 --> 00:00:02,000', 'The range is 1 --> 2', '',
+    '2', '00:00:04,000 --> 00:00:05,000', '1 --> 2', '',
+  ].join('\n'));
+  await fixSubtitleDurationFn({ input: p('tricky.srt'), output: p('tricky_fixed.srt'), format: 'srt' });
+  const body = fs.readFileSync(p('tricky_fixed.srt'), 'utf8');
+  if (!body.includes('The range is 1 --> 2')) throw new Error(`cue text was dropped: ${body}`);
+  if (!/^1 --> 2$/m.test(body)) throw new Error(`arrow-shaped text was removed: ${body}`);
+  if (!/^00:00:00,500 --!?> 00:00:02,000$/m.test(body)) throw new Error(`cue 1 timing changed: ${body}`);
+  if (!/^00:00:04,000 --!?> 00:00:05,000$/m.test(body)) throw new Error(`cue 2 timing changed: ${body}`);
+});
+
 await run('fixSubtitleDuration rejects a negative stream index', async () => {
   let threw = false;
   try {
