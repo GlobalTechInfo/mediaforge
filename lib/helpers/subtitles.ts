@@ -1,3 +1,6 @@
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import * as os from 'node:os';
+import path from 'node:path';
 import { FFmpegBuilder } from '../FFmpeg.ts';
 import { runFFmpeg } from '../process/spawn.ts';
 import { resolveBinary } from '../utils/binary.ts';
@@ -171,10 +174,7 @@ function msToSrtTime(ms: number): string {
 
 /** Run `fn` with a fresh temp directory that is removed afterwards. */
 async function withTempDir<T>(fn: (tmpDir: string) => Promise<T>): Promise<T> {
-  const { mkdtempSync, rmSync } = await import('node:fs');
-  const os = await import('node:os');
-  const pathMod = await import('node:path');
-  const tmpDir = mkdtempSync(pathMod.join(os.tmpdir(), 'mediaforge-subs-'));
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'mediaforge-subs-'));
   try {
     return await fn(tmpDir);
   } finally {
@@ -196,9 +196,7 @@ async function fixDurationsToSrt(
   binary: string,
   tmpDir: string,
 ): Promise<string> {
-  const { readFileSync, writeFileSync } = await import('node:fs');
-  const pathMod = await import('node:path');
-  const extracted = pathMod.join(tmpDir, 'extracted.srt');
+  const extracted = path.join(tmpDir, 'extracted.srt');
   await runFFmpeg({
     binary,
     args: ['-y', '-i', input, '-map', `0:s:${streamIndex}`, '-c:s', 'srt', extracted],
@@ -215,7 +213,7 @@ async function fixDurationsToSrt(
     `${body.trimEnd()}\n\n${cueCount + 1}\n${msToSrtTime(lastEndMs + 1000)} --> ${msToSrtTime(lastEndMs + 2000)}\nmediaforge sentinel\n`,
   );
 
-  const fixed = pathMod.join(tmpDir, 'fixed.srt');
+  const fixed = path.join(tmpDir, 'fixed.srt');
   await runFFmpeg({
     binary,
     args: ['-y', '-fix_sub_duration', '-i', extracted, '-c:s', 'srt', fixed],
@@ -232,7 +230,6 @@ async function writeSubtitleFile(
 ): Promise<void> {
   const codec = subtitleCodecFor(format);
   if (codec === 'srt') {
-    const { copyFileSync } = await import('node:fs');
     copyFileSync(srtFile, output);
     return;
   }
@@ -263,8 +260,7 @@ export async function convertSubtitles(opts: ConvertSubtitlesOptions): Promise<v
     // Burning needs the subtitles as a file on disk, so convert to a temp
     // sidecar first and then hand that to the existing burn implementation.
     await withTempDir(async (tmpDir) => {
-      const pathMod = await import('node:path');
-      const sidecar = pathMod.join(tmpDir, `converted${subtitleExtensionFor(format)}`);
+      const sidecar = path.join(tmpDir, `converted${subtitleExtensionFor(format)}`);
       await convertSubtitles({ input, output: sidecar, format, streamIndex, ...(shiftSeconds !== undefined ? { shiftSeconds } : {}), ...(fixDuration ? { fixDuration } : {}), binary });
       await burnSubtitles({ input, subtitleFile: sidecar, output, videoCodec, binary });
     });
