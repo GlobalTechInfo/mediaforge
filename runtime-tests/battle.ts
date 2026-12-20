@@ -303,17 +303,22 @@ await run('buildInterpolateFilter rejects invented option values', () => {
   throws(() => buildInterpolateFilter({ fps: 0 }), RangeError, 'fps 0');
 });
 
-await run('buildSceneCutArgs produces [0,s0],[s0,s1] windows', () => {
+await run('buildSceneCutArgs produces one window per scene and keeps the tail', () => {
   const a = buildSceneCutArgs(
     [{ timestamp: 2, sceneNumber: 1 }, { timestamp: 4, sceneNumber: 2 }],
   );
-  assert(a.join(' ') === '-ss 0.000 -to 2.000 -ss 2.000 -to 4.000', `got: ${a.join(' ')}`);
-  assert(buildSceneCutArgs([]).length === 0, 'no boundaries → no windows');
+  assert(JSON.stringify(a) === JSON.stringify([
+    ['-ss', '0.000', '-to', '2.000'],
+    ['-ss', '2.000', '-to', '4.000'],
+    ['-ss', '4.000'],
+  ]), `got: ${JSON.stringify(a)}`);
+  assert(buildSceneCutArgs([]).length === 1, 'no boundaries → one open-ended window');
 });
 
 await run('buildSceneCutArgs({trimStart}) shortens each window from its end', () => {
-  const a = buildSceneCutArgs([{ timestamp: 2, sceneNumber: 1 }], { trimStart: 0.2 });
-  assert(a[3] === '1.800', `window end: ${a[3]}`);
+  const a = buildSceneCutArgs([{ timestamp: 2, sceneNumber: 1 }], { trimStart: 0.2, endTime: 3 });
+  assert(a[0]?.[3] === '1.800', `window end: ${a[0]?.[3]}`);
+  assert(a[1]?.[3] === '2.800', `tail end: ${a[1]?.[3]}`);
 });
 
 await run('buildSilenceRemoveFilter uses real silenceremove option names', () => {
@@ -669,9 +674,13 @@ await run('detectScenes finds the hard cuts', async () => {
   assert(typeof scenes[0]!.timestamp === 'number', 'timestamp');
 });
 
-await run('cutToScenes → an auto-edited file', async () => {
+await run('cutToScenes → every scene, not just the last window', async () => {
   await cutToScenes({ input: p('cut.mp4'), output: p('cut_out.mp4'), threshold: 0.1 });
-  assert(fs.statSync(p('cut_out.mp4')).size > 0, 'output is empty');
+  const source = durationOf(p('cut.mp4'));
+  const result = durationOf(p('cut_out.mp4'));
+  // The windows tile the whole input, so the concatenation is as long as the
+  // source. The old single-invocation code returned only the last window.
+  assert(Math.abs(result - source) < 0.5, `expected ~${source}s of scenes, got ${result}s`);
 });
 
 await run('removeSilence → a shorter file', async () => {

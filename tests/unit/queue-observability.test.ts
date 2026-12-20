@@ -341,6 +341,10 @@ describe('input validation', () => {
     }
     assert.equal(isNonPathInput('/tmp/a.mp4'), false);
     assert.equal(isNonPathInput('./a.mp4'), false);
+    // A filename that merely starts with a protocol or source name is a path.
+    for (const file of ['video.mp4', 'audio.mp3', 'data.bin', 'color.png']) {
+      assert.equal(isNonPathInput(file), false, `${file} is a file, not ffmpeg syntax`);
+    }
   });
 
   it('reports a missing input rather than letting ffmpeg fail later', () => {

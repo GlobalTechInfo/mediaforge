@@ -9,6 +9,7 @@ const _ac3ToArgs = ac3ToArgs;
 const { nvencToArgs, vaapiToArgs, mediacodecToArgs, vulkanToArgs, qsvToArgs } = await import('../../lib/codecs/hardware.ts');
 
 const { CapabilityRegistry, getDefaultRegistry } = await import('../../lib/codecs/registry.ts');
+const { autoKillOnExit } = await import('../../lib/helpers/process.ts');
 const { spawnFFmpeg, runFFmpeg, FFmpegSpawnError } = await import('../../lib/process/spawn.ts');
 const { parseVersionOutput, satisfiesVersion, formatVersion, probeVersion } = await import('../../lib/utils/version.ts');
 const { buildOutputArgs, buildInputArgs, buildGlobalArgs, toDuration } = await import('../../lib/utils/args.ts');
@@ -538,5 +539,32 @@ describe('codec serializers full coverage', () => {
   it('qsvToArgs with bitrate', () => {
     const args = qsvToArgs({ bitrate: 3000 }, 'h264_qsv');
     assert.ok(args.includes('3000k'), `expected ${args} to include ${'3000k'}; got ${args}`);
+  });
+});
+
+// ─── autoKillOnExit handler ──────────────────────────────────────────────────
+describe('autoKillOnExit', () => {
+  it('autoKillOnExit: handler kills the child and re-raises once, then detaches', () => {
+    const killed: string[] = [];
+    const fake: any = { pid: 99999, kill: (sig: string) => killed.push(sig), once: () => {} };
+    const unregister = autoKillOnExit(fake, 'SIGTERM');
+    // The handler is the listener autoKillOnExit registered, invoked directly:
+    // emitting SIGTERM would take down the test runner.
+    const handlers = process.listeners('SIGTERM');
+    const handler = handlers[handlers.length - 1] as () => void;
+    const originalKill = process.kill;
+    const reRaised: string[] = [];
+    (process as any).kill = (pid: number, sig: string) => { reRaised.push(`${pid}:${sig}`); };
+    try {
+      handler();
+    } finally {
+      (process as any).kill = originalKill;
+      unregister();
+    }
+    assert.deepStrictEqual(killed, ['SIGTERM']);
+    if (process.platform !== 'win32') {
+      assert.deepStrictEqual(reRaised, [`${process.pid}:SIGTERM`]);
+    }
+    assert.ok(!process.listeners('SIGTERM').includes(handler), 'handler must detach before re-raising');
   });
 });

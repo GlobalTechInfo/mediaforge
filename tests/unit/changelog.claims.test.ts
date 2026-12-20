@@ -83,7 +83,7 @@ describe('CHANGELOG 2.0.0: original 23 fixes still hold', () => {
   it('#4 hls segments default to .ts', () => assert.match(lib('helpers/hls.ts'), /segment%03d\.ts/));
   it('#5 anullsrc is a valid source filter', () => {
     const src = lib('helpers/concat.ts');
-    assert.match(src, /anullsrc=channel_layout=stereo:sample_rate=44100\[a\$\{i\}\]/);
+    assert.match(src, /anullsrc=channel_layout=stereo:sample_rate=44100,atrim=duration=/);
     assert.doesNotMatch(src, /`\[\$\{i\}:v\]anullsrc\[a\$\{i\}\]`/);
   });
   it('#6/#7 mapping helper signatures', () => {

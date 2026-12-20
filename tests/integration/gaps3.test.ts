@@ -164,11 +164,12 @@ await run('buildInterpolateFilter rejects every unusable option', () => {
 
 await run('buildSceneCutArgs validates its window', () => {
   const scenes = [{ timestamp: 1, sceneNumber: 1 }, { timestamp: 2.5, sceneNumber: 2 }];
-  const args = m.buildSceneCutArgs(scenes);
-  ok(args.includes('-ss'), 'no seek');
-  ok(args.includes('2.500'), `no boundary: ${args.join(' ')}`);
+  const windows = m.buildSceneCutArgs(scenes);
+  ok(windows.length === 3, `expected 3 windows (including the tail): ${JSON.stringify(windows)}`);
+  ok(windows.flat().includes('-ss'), 'no seek');
+  ok(windows[1]?.includes('2.500'), `no boundary: ${JSON.stringify(windows)}`);
   const trimmed = m.buildSceneCutArgs(scenes, { trimStart: 0.5, endTime: 2 });
-  ok(trimmed.includes('-ss'), 'no trimmed seek');
+  ok(trimmed.length === 2 && trimmed.every(w => w.includes('-ss')), 'no trimmed seek');
   throws(() => m.buildSceneCutArgs(scenes, { trimStart: -1 }), /trimStart/, 'a negative trimStart');
 });
 

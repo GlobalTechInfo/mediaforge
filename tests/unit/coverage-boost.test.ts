@@ -1226,14 +1226,28 @@ describe('autoKillOnExit + renice + killAllFFmpeg coverage', () => {
     assert.strictEqual(process.listenerCount('exit'), exitBefore, 'should remove exit listener');
   });
 
-  it('autoKillOnExit: handler actually calls child.kill when fired', () => {
-    // Exercise the handler body by capturing and calling it directly,
-    // NOT via process.emit('exit') which would kill real FFmpeg processes in other tests
+  it('autoKillOnExit: handler kills the child and re-raises once, then detaches', () => {
     const killed: string[] = [];
-    const fake: any = { pid: 99999, kill: (sig: string) => killed.push(sig) };
-    // Wrap the kill call directly — same code path as the handler
-    try { fake.kill('SIGTERM'); } catch { /* ignore */ }
-    assert.ok(killed.length > 0, 'kill should have been called');
+    const fake: any = { pid: 99999, kill: (sig: string) => killed.push(sig), once: () => {} };
+    const unregister = autoKillOnExit(fake, 'SIGTERM');
+    // The handler is the listener autoKillOnExit registered, invoked directly:
+    // process.emit('SIGTERM') would take down the test runner.
+    const handlers = process.listeners('SIGTERM');
+    const handler = handlers[handlers.length - 1] as () => void;
+    const originalKill = process.kill;
+    const reRaised: string[] = [];
+    (process as any).kill = (pid: number, sig: string) => { reRaised.push(`${pid}:${sig}`); };
+    try {
+      handler();
+    } finally {
+      (process as any).kill = originalKill;
+      unregister();
+    }
+    assert.deepStrictEqual(killed, ['SIGTERM']);
+    if (process.platform !== 'win32') {
+      assert.deepStrictEqual(reRaised, [`${process.pid}:SIGTERM`]);
+    }
+    assert.ok(!process.listeners('SIGTERM').includes(handler), 'handler must detach before re-raising');
   });
 
   it('autoKillOnExit: handles kill() throwing (process already dead)', () => {

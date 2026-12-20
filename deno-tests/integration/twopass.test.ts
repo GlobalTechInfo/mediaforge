@@ -89,7 +89,7 @@ describe('twoPassEncode (integration — requires ffmpeg)', () => {
     }
   });
 
-  it('cleans up pass log files after successful encode', { timeout: 30000 }, async () => {
+  it('keeps a caller-supplied pass log after a successful encode', { timeout: 30000 }, async () => {
     const dir = await mkdtemp(join(tmpdir(), 'ffmpeg-ts-twopass-'));
     const output = join(dir, 'out.mp4');
     const passlogfile = join(dir, 'passlog');
@@ -103,9 +103,11 @@ describe('twoPassEncode (integration — requires ffmpeg)', () => {
         passlogfile,
       });
 
+      // The pass log was supplied by the caller, so twoPassEncode must not
+      // delete it; only logs it created itself are cleaned up.
       let logExists = false;
       try { await access(`${passlogfile}-0.log`); logExists = true; } catch {}
-      expect(logExists).toBe(false);
+      expect(logExists).toBe(true);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
