@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- `fixSubtitleDuration` and `convertSubtitles({ fixDuration: true })` now actually rescale cue durations. They passed `fix_sub_duration` as a video filter, which ffmpeg silently ignores when only subtitles are mapped. The final cue is preserved, since ffmpeg's `-fix_sub_duration` input option discards it (FFmpeg ticket #10187).
+
 ## [2.2.0]
 
 > **Minor bump.** Every change to the programmatic API is additive — new
