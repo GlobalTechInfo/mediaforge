@@ -148,6 +148,17 @@ await run('removeSilence reports progress as a percentage', async () => {
   ok(seen.every(n => n >= 0 && n <= 100), `a percentage is out of range: ${seen.join(', ')}`);
 });
 
+await run('removeSilence reports progress on an audio-only input', async () => {
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', p('tone.wav')]);
+  const seen: number[] = [];
+  await m.removeSilence({
+    input: p('tone.wav'), output: p('trimmed.wav'), threshold: -50, minDuration: 0.2,
+    onProgress: n => seen.push(n),
+  });
+  ok(fs.existsSync(p('trimmed.wav')), 'no output');
+  ok(seen.length > 0, 'no progress callbacks');
+});
+
 // ─── 2. Validation branches ──────────────────────────────────────────────────
 section('2 — validation');
 

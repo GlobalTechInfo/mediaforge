@@ -113,6 +113,11 @@ describe('atrim', () => {
     expect(s).toContain('start=10');
     expect(s).toContain('end=30');
   });
+
+  it('serializes end_sample', () => {
+    const s = atrim(chain(), { end_sample: 44100 }).toString();
+    expect(s).toContain('end_sample=44100');
+  });
 });
 
 describe('amerge', () => {
@@ -180,6 +185,11 @@ describe('dynaudnorm', () => {
     expect(s).toContain('p=0.95');
   });
 
+  it('serializes altboundary as b', () => {
+    const s = dynaudnorm(chain(), { altboundary: true }).toString();
+    expect(s).toContain('b=1');
+  });
+
   it('serializes compression factor', () => {
     const s = dynaudnorm(chain(), { compress: 10.0 }).toString();
     expect(s).toContain('s=10');
@@ -192,6 +202,11 @@ describe('compand', () => {
     expect(s).toContain('attacks=0');
     expect(s).toContain('decays=0.3');
     expect(s).toContain('points=');
+
+  it('serializes initial_volume as volume', () => {
+    const s = compand(chain(), { initial_volume: 0.5 }).toString();
+    expect(s).toContain('volume=0.5');
+  });
   });
 });
 

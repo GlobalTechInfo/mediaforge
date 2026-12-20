@@ -191,6 +191,13 @@ describe('unsharp', () => {
     expect(s).toContain('la=1.5');
   });
 
+  it('serializes vertical and alpha amounts', () => {
+    const s = unsharp(chain(), { ax: 6, ay: 7, aa: 1.2 }).toString();
+    expect(s).toContain('ax=6');
+    expect(s).toContain('ay=7');
+    expect(s).toContain('aa=1.2');
+  });
+
   it('accepts empty options', () => {
     const s = unsharp(chain()).toString();
     expect(s).toBe('unsharp');
@@ -202,6 +209,11 @@ describe('gblur', () => {
     const s = gblur(chain(), { sigma: 2 }).toString();
     expect(s).toContain('sigma=2');
   });
+
+  it('serializes vertical sigma', () => {
+    const s = gblur(chain(), { sigmaV: 3 }).toString();
+    expect(s).toContain('sigmaV=3');
+  });
 });
 
 describe('boxblur', () => {
@@ -209,6 +221,12 @@ describe('boxblur', () => {
     const s = boxblur(chain(), { luma_radius: 3, luma_power: 2 }).toString();
     expect(s).toContain('luma_radius=3');
     expect(s).toContain('luma_power=2');
+  });
+
+  it('serializes alpha radius and power', () => {
+    const s = boxblur(chain(), { luma_radius: 2, alpha_radius: 4, alpha_power: 3 }).toString();
+    expect(s).toContain('alpha_radius=4');
+    expect(s).toContain('alpha_power=3');
   });
 });
 
@@ -320,6 +338,11 @@ describe('tile', () => {
   it('serializes grid layout', () => {
     const s = tile(chain(), { layout: '4x3' }).toString();
     expect(s).toContain('tile=4x3');
+  });
+
+  it('serializes init padding', () => {
+    const s = tile(chain(), { layout: '2x2', init_padding: 8 }).toString();
+    expect(s).toContain('init_padding=8');
   });
 
   it('includes margin and padding', () => {

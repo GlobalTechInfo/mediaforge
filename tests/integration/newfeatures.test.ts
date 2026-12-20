@@ -978,6 +978,17 @@ await run('removeSilence on a video keeps audio and video in sync', async () => 
   ) as { format?: { duration?: string }; streams?: { codec_type?: string; duration?: string }[] };
   const before = Number(probeJson(p('av_gap.mp4')).format?.duration);
   await removeSilenceFn({ input: p('av_gap.mp4'), output: p('av_trimmed.mp4'), threshold: -50, minDuration: 0.2 });
+
+await run('cutToScenes keeps every window', async () => {
+  const duration = (file: string) => Number(JSON.parse(
+    execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'json', file], { encoding: 'utf8' }),
+  ).format?.duration);
+  await cutToScenesFn({ input: p('cut.mp4'), output: p('cut_scenes.mp4'), threshold: 0.1 });
+  const source = duration(p('cut.mp4'));
+  const result = duration(p('cut_scenes.mp4'));
+  // The windows tile the input, so the concatenation must be as long as it.
+  if (Math.abs(result - source) > 0.5) throw new Error(`expected ~${source}s of scenes, got ${result}s`);
+});
   const info = probeJson(p('av_trimmed.mp4'));
   const after = Number(info.format?.duration);
   if (!(after < before - 0.2)) throw new Error(`expected a shorter output: ${before} → ${after}`);

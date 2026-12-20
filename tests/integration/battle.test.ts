@@ -2949,6 +2949,14 @@ await run('extractFrames({startTime:1,endTime:2}) → fewer frames', async () =>
   if (subCount >= allCount) throw new Error(`expected fewer frames: ${subCount} vs ${allCount}`);
   console.log(`      full=${allCount}, 1s window=${subCount}`);
 });
+await run('extractFrames({endTime:2}) → honours an end-only range', async () => {
+  const folderEnd = path.join(TMP, 'xfr_end');
+  fs.mkdirSync(folderEnd, { recursive: true });
+  await exFrm({ input: p('short.mp4'), folder: folderEnd, fps: '2', endTime: 2 });
+  const endCount = fs.readdirSync(folderEnd).filter(f => f.endsWith('.png')).length;
+  if (endCount === 0) throw new Error('no frames extracted');
+  console.log(`      end-only=${endCount}`);
+});
 await run('addChapters with 3 chapters → file with embedded chapters', async () => {
   await addCh({
     input: p('input.mp4'), output: p('ch3.mp4'),
