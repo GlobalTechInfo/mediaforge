@@ -729,11 +729,19 @@ if (!built) {
     if (secs <= 0.5) throw new Error(`cue was not shifted: ${secs}`);
   });
 
-  await run('cli subtitles --convert srt --fix-duration → cues rescaled', () => {
+  await run('cli subtitles --convert srt --fix-duration → cue timings preserved', () => {
+    const plain = cli('subtitles', p('with_subs.mkv'), p('cli_subs_plain.srt'), '--convert', 'srt');
+    ok(plain, 'subtitles');
     const r = cli('subtitles', p('with_subs.mkv'), p('cli_subs_fixed.srt'), '--convert', 'srt', '--fix-duration');
     ok(r, 'subtitles');
-    // Anchored SRT cue timing; --!?> also parses the HTML comment end-tag form js/bad-tag-filter checks.
-    if (!/^\d{2}:\d{2}:\d{2},\d{3} --!?> \d{2}:\d{2}:\d{2},\d{3}/m.test(fs.readFileSync(p('cli_subs_fixed.srt'), 'utf8'))) throw new Error('no cue timings');
+    const cues = (file: string) =>
+      [...fs.readFileSync(file, 'utf8').matchAll(/(\d{2}:\d{2}:\d{2},\d{3}) --!?> (\d{2}:\d{2}:\d{2},\d{3})/g)]
+        .map((m) => `${m[1]} ${m[2]}`);
+    const before = cues(p('cli_subs_plain.srt'));
+    const after = cues(p('cli_subs_fixed.srt'));
+    if (before.length === 0) throw new Error('no cue timings in plain conversion');
+    if (after.length !== before.length) throw new Error(`cue count changed: ${before.length} → ${after.length}`);
+    if (JSON.stringify(after) !== JSON.stringify(before)) throw new Error(`cue timings changed: ${JSON.stringify(before)} → ${JSON.stringify(after)}`);
   });
 
   await run('cli subtitles with neither --file nor --convert → rejected', () => {

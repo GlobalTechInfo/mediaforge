@@ -205,6 +205,18 @@ await run('generate with_subs.mkv (video + audio + srt)', () => {
   );
 });
 
+await run('generate overlap_subs.mkv (cue 1 runs past cue 2 start)', () => {
+  fs.writeFileSync(
+    p('overlap.srt'),
+    '1\n00:00:00,500 --> 00:00:03,500\nHello world\n\n2\n00:00:03,000 --> 00:00:03,900\nTest subtitle\n',
+  );
+  ffmpegExec(
+    '-f lavfi -i testsrc=duration=4:size=320x180:rate=15 ' +
+    '-f lavfi -i sine=frequency=440:duration=4 ' +
+    `-i ${p('overlap.srt')} -c:v libx264 -preset ultrafast -c:a aac -c:s srt ${p('overlap_subs.mkv')}`,
+  );
+});
+
 await run('generate tone_gap.wav (tone, silence, tone)', () => {
   // Three separate inputs: a multi-source lavfi graph needs one -i per source.
   ffmpegExec(
@@ -699,10 +711,20 @@ await run('convertSubtitles rejects two timing fixes at once', async () => {
   }
 });
 
-await run('fixSubtitleDuration → rewritten cue timings', async () => {
-  await fixSubtitleDuration({ input: p('with_subs.mkv'), output: p('fixed.srt'), format: 'srt' });
-  // Anchored SRT cue timing; --!?> also parses the HTML comment end-tag form js/bad-tag-filter checks.
-  assert(/^\d{2}:\d{2}:\d{2},\d{3} --!?> \d{2}:\d{2}:\d{2},\d{3}/m.test(fs.readFileSync(p('fixed.srt'), 'utf8')), 'no cue timings');
+const cuePairs = (file: string) =>
+  [...fs.readFileSync(file, 'utf8').matchAll(/(\d{2}:\d{2}:\d{2},\d{3}) --!?> (\d{2}:\d{2}:\d{2},\d{3})/g)]
+    .map((m) => ({ start: m[1]!, end: m[2]! }));
+
+await run('fixSubtitleDuration clamps a cue end to the next cue start', async () => {
+  await convertSubtitles({ input: p('overlap_subs.mkv'), output: p('overlap_plain.srt'), format: 'srt' });
+  await fixSubtitleDuration({ input: p('overlap_subs.mkv'), output: p('fixed.srt'), format: 'srt' });
+  const plain = cuePairs(p('overlap_plain.srt'));
+  const fixed = cuePairs(p('fixed.srt'));
+  assert(plain.length === 2, `expected 2 source cues, got ${plain.length}`);
+  assert(fixed.length === 2, `expected 2 fixed cues (last cue dropped?), got ${fixed.length}`);
+  assert(fixed[0]!.end === fixed[1]!.start, `cue 1 end ${fixed[0]!.end} not clamped to cue 2 start ${fixed[1]!.start}`);
+  assert(fixed[0]!.end !== plain[0]!.end, `cue 1 end was not shortened (${plain[0]!.end})`);
+  assert(fixed[1]!.end === plain[1]!.end, `last cue end changed: ${plain[1]!.end} -> ${fixed[1]!.end}`);
 });
 
 await run('convertSubtitles({burn:true}) leaves no temp sidecar behind', async () => {
