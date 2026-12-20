@@ -128,27 +128,42 @@ export async function concatFiles(opts: ConcatFilesOptions): Promise<FFmpegProce
   // ffmpeg here made every probe fail, so audio was always assumed present.
   const probeBin = resolveProbe();
   const hasAudio: boolean[] = [];
+  const durations: (number | undefined)[] = [];
   for (const inp of inputs) {
     try {
       const result = await probeAsync(inp, { binary: probeBin });
       hasAudio.push(getAudioStreams(result).length > 0);
+      const seconds = result.format?.duration !== undefined ? parseFloat(result.format.duration) : NaN;
+      durations.push(Number.isFinite(seconds) ? seconds : undefined);
     } catch {
       // If probing fails, assume audio is present (conservative)
       hasAudio.push(true);
+      durations.push(undefined);
     }
   }
 
-  let filterComplex = '';
+  // Every input contributes its video to the concat, and one audio track:
+  // either its own or silence. anullsrc is a SOURCE filter, so it cannot be
+  // chained after [i:v], and it never ends unless it is bounded - an unbounded
+  // silence would keep concat waiting forever.
+  const chains: string[] = [];
+  const concatInputs: string[] = [];
   for (let i = 0; i < n; i++) {
+    concatInputs.push(`[${i}:v]`);
     if (hasAudio[i]) {
-      filterComplex += `[${i}:v][${i}:a]`;
+      concatInputs.push(`[${i}:a]`);
     } else {
-      // anullsrc is a SOURCE filter: it takes no inputs. The previous form
-      // `[i:v]anullsrc[aN]` was invalid filtergraph syntax and always failed.
-      filterComplex += `anullsrc=channel_layout=stereo:sample_rate=44100[a${i}]`;
+      const seconds = durations[i];
+      if (seconds === undefined) {
+        throw new Error(`concatFiles: cannot probe the duration of "${inputs[i]}" to pad its missing audio`);
+      }
+      chains.push(`anullsrc=channel_layout=stereo:sample_rate=44100,atrim=duration=${seconds.toFixed(3)}[a${i}]`);
+      concatInputs.push(`[a${i}]`);
     }
   }
-  filterComplex += `concat=n=${n}:v=1:a=1[v][a]`;
+  const filterComplex =
+    (chains.length > 0 ? `${chains.join(';')};` : '') +
+    `${concatInputs.join('')}concat=n=${n}:v=1:a=1[v][a]`;
 
   const args: string[] = [
     '-y',

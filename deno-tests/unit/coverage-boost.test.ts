@@ -9,6 +9,7 @@ const _ac3ToArgs = ac3ToArgs;
 const { nvencToArgs, vaapiToArgs, mediacodecToArgs, vulkanToArgs, qsvToArgs } = await import('../../lib/codecs/hardware.ts');
 
 const { CapabilityRegistry, getDefaultRegistry } = await import('../../lib/codecs/registry.ts');
+const { autoKillOnExit } = await import('../../lib/helpers/process.ts');
 const { spawnFFmpeg, runFFmpeg, FFmpegSpawnError } = await import('../../lib/process/spawn.ts');
 const { parseVersionOutput, satisfiesVersion, formatVersion, probeVersion } = await import('../../lib/utils/version.ts');
 const { buildOutputArgs, buildInputArgs, buildGlobalArgs, toDuration } = await import('../../lib/utils/args.ts');
@@ -538,5 +539,57 @@ describe('codec serializers full coverage', () => {
   it('qsvToArgs with bitrate', () => {
     const args = qsvToArgs({ bitrate: 3000 }, 'h264_qsv');
     assert.ok(args.includes('3000k'), `expected ${args} to include ${'3000k'}; got ${args}`);
+  });
+});
+
+// ─── autoKillOnExit handler ──────────────────────────────────────────────────
+describe('autoKillOnExit', () => {
+  it('autoKillOnExit: handler kills the child and re-raises once, then detaches', () => {
+    const killed: string[] = [];
+    const fake = {
+      pid: 99999,
+      kill: (sig: string) => killed.push(sig),
+      once: () => {},
+    } as unknown as Parameters<typeof autoKillOnExit>[0];
+    const unregister = autoKillOnExit(fake, 'SIGTERM');
+    // The handler is the listener autoKillOnExit registered, invoked directly:
+    // emitting SIGTERM would take down the test runner.
+    const handlers = process.listeners('SIGTERM');
+    const handler = handlers[handlers.length - 1] as () => void;
+    const originalKill = process.kill;
+    const reRaised: string[] = [];
+    process.kill = (pid, sig) => { reRaised.push(`${pid}:${sig}`); return true; };
+    try {
+      handler();
+    } finally {
+      process.kill = originalKill;
+      unregister();
+    }
+    assert.deepStrictEqual(killed, ['SIGTERM']);
+    if (process.platform !== 'win32') {
+      assert.deepStrictEqual(reRaised, [`${process.pid}:SIGTERM`]);
+    }
+    assert.ok(!process.listeners('SIGTERM').includes(handler), 'handler must detach before re-raising');
+  });
+
+  it('autoKillOnExit: wires and unwires beforeunload when the runtime provides it', () => {
+    const g = globalThis as Record<string, unknown>;
+    const originalAdd = g['addEventListener'];
+    const originalRemove = g['removeEventListener'];
+    const registered = new Map<string, unknown>();
+    g['addEventListener'] = (name: string, fn: unknown) => { registered.set(name, fn); };
+    g['removeEventListener'] = (name: string) => { registered.delete(name); };
+    try {
+      const fake = { pid: 1234, kill: () => {}, once: () => {} } as unknown as Parameters<typeof autoKillOnExit>[0];
+      const unregister = autoKillOnExit(fake);
+      assert.ok(registered.has('beforeunload'), 'beforeunload was not registered');
+      unregister();
+      assert.ok(!registered.has('beforeunload'), 'beforeunload was not removed');
+    } finally {
+      if (originalAdd === undefined) delete g['addEventListener'];
+      else g['addEventListener'] = originalAdd;
+      if (originalRemove === undefined) delete g['removeEventListener'];
+      else g['removeEventListener'] = originalRemove;
+    }
   });
 });

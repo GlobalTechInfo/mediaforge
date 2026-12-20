@@ -563,10 +563,10 @@ const ARG_OPS = new Map<string, ArgOp>([
 
   ['scene-cut', optOp('buildSceneCutArgs — one output per detected scene',
     ['scenes', 'trimStart', 'endTime'], ['scenes'],
-    o => [m.buildSceneCutArgs(o.json('scenes', []), {
+    o => m.buildSceneCutArgs(o.json('scenes', []), {
       ...(o.no('trimStart') !== undefined ? { trimStart: o.no('trimStart')! } : {}),
       ...(o.no('endTime') !== undefined ? { endTime: o.no('endTime')! } : {}),
-    })])],
+    }).map(window => window.join(' ')))],
 
   ['segments', optOp('buildSegmentArgs — fixed-length segments with forced keyframes',
     ['input', 'outputPattern', 'segmentTime', 'forceKeyFrames', 'resetTimestamps', 'videoCodec', 'audioCodec'],

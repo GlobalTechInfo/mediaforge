@@ -263,3 +263,17 @@ describe('VersionError', () => {
     expect(e.message).toContain('6');
   });
 });
+
+describe('FFmpegBuilder fps mode', () => {
+  it('falls back to -vsync when the ffmpeg version cannot be probed', () => {
+    const args = new FFmpegBuilder()
+      .setBinary('/nonexistent/ffmpeg')
+      .input('in.mp4')
+      .output('out.mp4')
+      .fpsMode('cfr')
+      .buildArgs();
+    // Unknown version: -fps_mode does not exist on 4.x, -vsync still works on 5.1+.
+    expect(args).toContain('-vsync');
+    expect(args.includes('-fps_mode')).toBe(false);
+  });
+});

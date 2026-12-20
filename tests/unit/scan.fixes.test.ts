@@ -172,6 +172,29 @@ describe('adaptiveHls validates variants', () => {
   it('rejects an empty variant list', () => {
     assert.throws(() => adaptiveHls({ input: 'a.mp4', outputDir: TMP, variants: [] }), /at least one variant/);
   });
+
+  it('rejects patterns without %v', () => {
+    const variants = [{ label: 'a', resolution: '320x180', videoBitrate: '1M' }];
+    assert.throws(
+      () => adaptiveHls({ input: 'a.mp4', outputDir: TMP, variants, variantPlaylist: 'out.m3u8' }),
+      /must contain "%v"/,
+    );
+    assert.throws(
+      () => adaptiveHls({ input: 'a.mp4', outputDir: TMP, variants, segmentPattern: 'seg%03d.ts' }),
+      /must contain "%v"/,
+    );
+  });
+
+  it('builds a video-only ladder when audio is false', () => {
+    const args = adaptiveHls({
+      input: 'a.mp4', outputDir: TMP, audio: false,
+      variants: [{ label: 'a', resolution: '320x180', videoBitrate: '1M' }],
+    }).buildArgs();
+    const joined = args.join(' ');
+    assert.doesNotMatch(joined, /asplit/);
+    assert.match(joined, /var_stream_map/);
+    assert.match(joined, /v:0,name:a/);
+  });
 });
 
 // ─── F7: addChapters must not silently write START=NaN ────────────────────────

@@ -2,6 +2,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
 import type { Buffer } from 'node:buffer';
 import { resolveProbe } from '../utils/binary.ts';
+import { asArgvPath } from '../utils/args.ts';
 import { FFmpegError } from '../errors.ts';
 import type {
   ProbeResult,
@@ -60,7 +61,7 @@ export function probe(filePath: string, opts: ProbeOptions = {}): ProbeResult {
   } catch (err: unknown) {
     let msg = (err as Error).message ?? String(err);
     msg = msg.replace(/\/[^\s:]+/g, '<path>');
-    throw new ProbeError(filePath, msg);
+    throw new ProbeError(filePath, msg, { cause: err });
   }
 
   return parseProbeOutput(output, filePath);
@@ -141,7 +142,7 @@ export function probeAsync(
         stdout += outDecoder.end();
         resolve(parseProbeOutput(stdout, filePath));
       } catch (e) {
-        reject(e instanceof ProbeError ? e : new ProbeError(filePath, String(e)));
+        reject(e instanceof ProbeError ? e : new ProbeError(filePath, String(e), { cause: e }));
       }
     });
 
@@ -167,7 +168,7 @@ function buildProbeArgs(filePath: string, opts: ProbeOptions): string[] {
     '-print_format', 'json',
     ...showArgs,
     ...(opts.extraArgs ?? []),
-    filePath,
+    asArgvPath(filePath),
   ];
 }
 
@@ -243,8 +244,9 @@ export class ProbeError extends FFmpegError {
   constructor(
     public readonly filePath: string,
     public readonly detail: string,
+    options: { cause?: unknown } = {},
   ) {
-    super(`ffprobe failed for "${filePath}": ${detail}`, 'PROBE_FAILED');
+    super(`ffprobe failed for "${filePath}": ${detail}`, 'PROBE_FAILED', options);
   }
 }
 

@@ -978,7 +978,7 @@ await run('probeAsync() async', async () => {
 
 await run('ProbeError: thrown and caught on bad file path', () => {
   let threw = false;
-  try { probe('/nonexistent/definitely_missing.mp4'); } catch (e) { threw = true; if (!(e instanceof ProbeError)) throw new Error(`expected ProbeError, got ${e.constructor.name}`); }
+  try { probe('/nonexistent/definitely_missing.mp4'); } catch (e) { threw = true; if (!(e instanceof ProbeError)) throw new Error(`expected ProbeError, got ${e.constructor.name}`, { cause: e }); }
   if (!threw) throw new Error('probe did not throw on missing file');
 });
 
@@ -2949,6 +2949,14 @@ await run('extractFrames({startTime:1,endTime:2}) → fewer frames', async () =>
   if (subCount >= allCount) throw new Error(`expected fewer frames: ${subCount} vs ${allCount}`);
   console.log(`      full=${allCount}, 1s window=${subCount}`);
 });
+await run('extractFrames({endTime:2}) → honours an end-only range', async () => {
+  const folderEnd = path.join(TMP, 'xfr_end');
+  fs.mkdirSync(folderEnd, { recursive: true });
+  await exFrm({ input: p('short.mp4'), folder: folderEnd, fps: '2', endTime: 2 });
+  const endCount = fs.readdirSync(folderEnd).filter(f => f.endsWith('.png')).length;
+  if (endCount === 0) throw new Error('no frames extracted');
+  console.log(`      end-only=${endCount}`);
+});
 await run('addChapters with 3 chapters → file with embedded chapters', async () => {
   await addCh({
     input: p('input.mp4'), output: p('ch3.mp4'),
@@ -3008,26 +3016,21 @@ await run('streamToUrl: spawns ffmpeg process targeting udp → process starts a
   // streamToUrl must spawn ffmpeg targeting the URL. We use a local UDP address
   // that will refuse connection, so ffmpeg exits with an error quickly.
   // This validates the function runs FFmpeg with the correct args, not just that it exists.
-  let ffmpegStarted = false;
   try {
     await Promise.race([
       strToUrl({ input: p('short.mp4'), url: 'udp://127.0.0.1:59999', format: 'mpegts' }),
       new Promise((_, rej) => setTimeout(() => rej(new Error('timeout_5s')), 5000)),
     ]);
     // If it resolves without error, the process ran (possible if UDP doesn't refuse)
-    ffmpegStarted = true;
   } catch (e) {
     const msg = String(e?.message ?? e);
     // FFmpegSpawnError means ffmpeg was launched but exited (expected for unreachable UDP)
-    if (msg.includes('FFmpeg exited') || msg.includes('code') || msg.includes('exit')) {
-      ffmpegStarted = true; // ffmpeg ran, it just couldn't connect — correct behaviour
-    } else if (msg === 'timeout_5s') {
-      throw new Error('streamToUrl did not respond within 5s — may be hanging');
-    } else {
-      throw e;
+    if (!(msg.includes('FFmpeg exited') || msg.includes('code') || msg.includes('exit'))) {
+      throw msg === 'timeout_5s'
+        ? new Error('streamToUrl did not respond within 5s — may be hanging', { cause: e })
+        : e;
     }
   }
-  if (!ffmpegStarted) throw new Error('streamToUrl did not start an ffmpeg process');
   console.log('      streamToUrl spawned ffmpeg successfully (rejected UDP as expected)');
 });
 await run('streamToUrl({input,url:"udp://..."}) → rejects quickly or succeeds', async () => {
@@ -3217,7 +3220,7 @@ await run('execBounded times out on a wedged binary', async () => {
     execBounded(wedged, ['-version'], { timeoutMs: 400 });
     throw new Error('expected a timeout');
   } catch (err) {
-    if (codeOf(err) !== 'TIMEOUT') throw new Error(`got ${codeOf(err)}: ${msgOf(err)}`);
+    if (codeOf(err) !== 'TIMEOUT') throw new Error(`got ${codeOf(err)}: ${msgOf(err)}`, { cause: err });
   }
 });
 

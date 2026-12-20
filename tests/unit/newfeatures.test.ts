@@ -183,7 +183,7 @@ describe('measureQuality argument validation', () => {
 describe('buildToneMapFilter', () => {
   it('defaults to mobius and normalises the input', () => {
     const f = buildToneMapFilter();
-    assert.ok(f.startsWith('zscale=t=linear:'), f);
+    assert.ok(f.startsWith('zscale=tin=smpte2084:'), f);
     assert.ok(f.includes('tonemap=tonemap=mobius'), `expected ${f} to include ${'tonemap=tonemap=mobius'}; got ${f}`);
     assert.strictEqual(f.includes('linear=true'), false);
   });
@@ -195,7 +195,12 @@ describe('buildToneMapFilter', () => {
     assert.ok(!f.includes('transfer='), f);
     assert.ok(!f.includes('primaries='), f);
     assert.ok(!f.includes('matrix='), f);
-    assert.ok(f.includes('p=bt2020') && f.includes('t=smpte2084') && f.includes('m=bt2020nc'), f);
+    assert.ok(f.includes('pin=bt2020') && f.includes('tin=smpte2084') && f.includes('min=bt2020nc'), f);
+    // A single t= per zscale: a second one silently overrides the first.
+    assert.strictEqual(f.match(/[^a-z]t=/g)?.length, 2, f);
+    assert.ok(f.includes('t=linear'), f);
+    assert.ok(f.includes('format=yuv420p'), f);
+    assert.ok(f.includes('npl=100'), f);
   });
 
   it('skips input normalisation when asked', () => {
@@ -296,44 +301,50 @@ describe('buildInterpolateFilter', () => {
 describe('buildSceneCutArgs', () => {
   const scenes = [{ timestamp: 2, sceneNumber: 1 }, { timestamp: 5, sceneNumber: 2 }];
 
-  it('produces one window per scene, starting the first at 0', () => {
-    // A scene-change list marks boundaries, so the clips are [0,2] and [2,5].
+  it('produces one window per scene, starting the first at 0 and keeping the tail', () => {
+    // A scene-change list marks boundaries, so the clips are [0,2], [2,5] and
+    // the open-ended tail [5, end].
     assert.deepEqual(buildSceneCutArgs(scenes), [
-      '-ss', '0.000', '-to', '2.000',
-      '-ss', '2.000', '-to', '5.000',
+      ['-ss', '0.000', '-to', '2.000'],
+      ['-ss', '2.000', '-to', '5.000'],
+      ['-ss', '5.000'],
     ]);
   });
 
   it('shortens each window from its end when trimming', () => {
-    assert.deepEqual(buildSceneCutArgs(scenes, { trimStart: 0.5 }), [
-      '-ss', '0.000', '-to', '1.500',
-      '-ss', '2.000', '-to', '4.500',
+    assert.deepEqual(buildSceneCutArgs(scenes, { trimStart: 0.5, endTime: 6 }), [
+      ['-ss', '0.000', '-to', '1.500'],
+      ['-ss', '2.000', '-to', '4.500'],
+      ['-ss', '5.000', '-to', '5.500'],
     ]);
   });
 
   it('clamps the end to endTime', () => {
-    const args = buildSceneCutArgs(scenes, { endTime: 3 });
-    assert.ok(args.includes('3.000'), `expected ${args} to include ${'3.000'}; got ${args}`);
-    assert.ok(!args.includes('5.000'), `expected ${!args} to include ${'5.000'}; got ${!args}`);
+    assert.deepEqual(buildSceneCutArgs(scenes, { endTime: 3 }), [
+      ['-ss', '0.000', '-to', '2.000'],
+      ['-ss', '2.000', '-to', '3.000'],
+    ]);
   });
 
   it('de-duplicates and sorts out-of-order boundaries', () => {
-    const args = buildSceneCutArgs([{ timestamp: 5, sceneNumber: 2 }, { timestamp: 2, sceneNumber: 1 }]);
-    assert.deepEqual(args, ['-ss', '0.000', '-to', '2.000', '-ss', '2.000', '-to', '5.000']);
+    assert.deepEqual(
+      buildSceneCutArgs([{ timestamp: 5, sceneNumber: 2 }, { timestamp: 2, sceneNumber: 1 }], { endTime: 6 }),
+      [['-ss', '0.000', '-to', '2.000'], ['-ss', '2.000', '-to', '5.000'], ['-ss', '5.000', '-to', '6.000']],
+    );
     const dupes = buildSceneCutArgs([{ timestamp: 2, sceneNumber: 1 }, { timestamp: 2, sceneNumber: 2 }]);
-    assert.deepEqual(dupes, ['-ss', '0.000', '-to', '2.000']);
+    assert.deepEqual(dupes, [['-ss', '0.000', '-to', '2.000'], ['-ss', '2.000']]);
   });
 
   it('drops windows that trim away to nothing', () => {
-    assert.deepEqual(buildSceneCutArgs(scenes, { trimStart: 5 }), []);
+    assert.deepEqual(buildSceneCutArgs(scenes, { trimStart: 5, endTime: 5 }), []);
   });
 
   it('rejects a negative trimStart', () => {
     assert.throws(() => buildSceneCutArgs(scenes, { trimStart: -1 }), RangeError);
   });
 
-  it('returns nothing for an empty scene list', () => {
-    assert.deepEqual(buildSceneCutArgs([]), []);
+  it('returns the whole file as one window for an empty scene list', () => {
+    assert.deepEqual(buildSceneCutArgs([]), [['-ss', '0.000']]);
   });
 });
 

@@ -1226,14 +1226,53 @@ describe('autoKillOnExit + renice + killAllFFmpeg coverage', () => {
     assert.strictEqual(process.listenerCount('exit'), exitBefore, 'should remove exit listener');
   });
 
-  it('autoKillOnExit: handler actually calls child.kill when fired', () => {
-    // Exercise the handler body by capturing and calling it directly,
-    // NOT via process.emit('exit') which would kill real FFmpeg processes in other tests
+  it('autoKillOnExit: handler kills the child and re-raises once, then detaches', () => {
     const killed: string[] = [];
-    const fake: any = { pid: 99999, kill: (sig: string) => killed.push(sig) };
-    // Wrap the kill call directly — same code path as the handler
-    try { fake.kill('SIGTERM'); } catch { /* ignore */ }
-    assert.ok(killed.length > 0, 'kill should have been called');
+    const fake = {
+      pid: 99999,
+      kill: (sig: string) => killed.push(sig),
+      once: () => {},
+    } as unknown as Parameters<typeof autoKillOnExit>[0];
+    const unregister = autoKillOnExit(fake, 'SIGTERM');
+    // The handler is the listener autoKillOnExit registered, invoked directly:
+    // process.emit('SIGTERM') would take down the test runner.
+    const handlers = process.listeners('SIGTERM');
+    const handler = handlers[handlers.length - 1] as () => void;
+    const originalKill = process.kill;
+    const reRaised: string[] = [];
+    process.kill = (pid, sig) => { reRaised.push(`${pid}:${sig}`); return true; };
+    try {
+      handler();
+    } finally {
+      process.kill = originalKill;
+      unregister();
+    }
+    assert.deepStrictEqual(killed, ['SIGTERM']);
+    if (process.platform !== 'win32') {
+      assert.deepStrictEqual(reRaised, [`${process.pid}:SIGTERM`]);
+    }
+    assert.ok(!process.listeners('SIGTERM').includes(handler), 'handler must detach before re-raising');
+  });
+
+  it('autoKillOnExit: wires and unwires beforeunload when the runtime provides it', () => {
+    const g = globalThis as Record<string, unknown>;
+    const originalAdd = g['addEventListener'];
+    const originalRemove = g['removeEventListener'];
+    const registered = new Map<string, unknown>();
+    g['addEventListener'] = (name: string, fn: unknown) => { registered.set(name, fn); };
+    g['removeEventListener'] = (name: string) => { registered.delete(name); };
+    try {
+      const fake = { pid: 1234, kill: () => {}, once: () => {} } as unknown as Parameters<typeof autoKillOnExit>[0];
+      const unregister = autoKillOnExit(fake);
+      assert.ok(registered.has('beforeunload'), 'beforeunload was not registered');
+      unregister();
+      assert.ok(!registered.has('beforeunload'), 'beforeunload was not removed');
+    } finally {
+      if (originalAdd === undefined) delete g['addEventListener'];
+      else g['addEventListener'] = originalAdd;
+      if (originalRemove === undefined) delete g['removeEventListener'];
+      else g['removeEventListener'] = originalRemove;
+    }
   });
 
   it('autoKillOnExit: handles kill() throwing (process already dead)', () => {

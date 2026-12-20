@@ -13,6 +13,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `fixSubtitleDuration` and `convertSubtitles({ fixDuration: true })` now actually rescale cue durations. They passed `fix_sub_duration` as a video filter, which ffmpeg silently ignores when only subtitles are mapped. Cue ends are now clamped to the next cue's start in the extracted text, so the final cue and events sharing a start time survive, and ASS/SSA output keeps its layout (script resolution, styles, inline overrides).
 
+This release also contains the fixes from a full-codebase review.
+
+- `cutToScenes` encodes every scene window and concatenates them, and keeps the tail after the last boundary. One ffmpeg invocation with several `-ss`/`-to` pairs applied only the last window, so the output was a single clip. `buildSceneCutArgs` now returns one argument list per window.
+- `adaptiveHls` writes one HLS session with `-var_stream_map`: the master playlist lists every rendition (each variant output used to overwrite the same master) and inputs without audio are supported via `audio: false`. The playlist and segment patterns must contain `%v`.
+- `concatFiles` always feeds each input's video to `concat` and bounds generated silence with `atrim`, so an input without audio no longer hangs or shifts the concat.
+- `removeSilence` cuts video and audio together at the silence boundaries instead of shortening only the audio (which desynced A/V for video inputs).
+- `autoKillOnExit` detaches its handlers before re-raising the signal, so Ctrl-C exits instead of looping forever.
+- `spawnFFmpeg` removes the caller's abort listener when a timeout fires, and `kill()` now escalates SIGTERM → SIGKILL as documented. The interpolate, scene-cut and silence helpers pass a real timeout to the spawn layer (configurable with `timeoutMs`) instead of a manual SIGTERM timer.
+- `streamOutput` reports a signal-killed ffmpeg (SIGKILL, OOM) as an error instead of a clean end, and `pipeThrough({ parseProgress })` passes `-progress pipe:2` so progress events actually fire.
+- `FFmpegQueue` removes abort listeners when a job starts or settles, and `maxPending: 0` no longer rejects while a slot is free.
+- `-fps_mode` falls back to `-vsync` when the ffmpeg version cannot be probed.
+- Paths beginning with `-` are passed to ffmpeg/ffprobe as `./-name.ext` instead of being parsed as options, and `ProbeError` keeps the underlying error as `cause`.
+- `detectScenes({ sceneList })` writes the scene list with a metadata printer; the ffmetadata output contained no scenes and could fail the run.
+- The tonemap input conversion uses `tin`/`pin`/`min` (the duplicate `t=` left the input in PQ rather than linear), honours `targetPeak`, and ends in `format=yuv420p`.
+- `measureQuality` uses unique log names per call and removes them on failure as well as success.
+- `extractScreenshots` honours `%0Nd` widths, and a pattern without `%d` no longer overwrites every frame; `extractFrames` honours an end-only range and ignores frames left by earlier runs.
+- `twoPass` no longer deletes a caller-supplied `passlogfile`.
+- Codec and filter options that were declared but never serialized are now emitted: `sample_fmt`, `reservoir`, `cutoff`, `mixing_level`, `room_type`, `qp_p`, `end_sample`, `altboundary`, `initial_volume`, `tc24hmax`, `unsharp` `ax`/`ay`/`aa`, `boxblur` alpha options, and `tile` `init_padding`.
+- The SRT duration parser accepts `.` as the millisecond separator, and `expect().toBe()` uses `Object.is` while `toBeNull()`/`toBeUndefined()` are strict.
+
 ## [2.2.0]
 
 > **Minor bump.** Every change to the programmatic API is additive — new

@@ -5,12 +5,12 @@ import assert from 'node:assert/strict';
 
 export function expect(val: unknown, _msg?: string) {
   const self = {
-    toBe(exp: unknown)         { assert.equal(val, exp); },
+    toBe(exp: unknown)         { assert.ok(Object.is(val, exp), `expected ${String(val)} to be ${String(exp)}`); },
     toEqual(exp: unknown)      { assert.deepEqual(val, exp); },
     toStrictEqual(exp: unknown){ assert.deepStrictEqual(val, exp); },
-    toBeNull()                 { assert.equal(val, null); },
+    toBeNull()                 { assert.strictEqual(val, null); },
     toBeDefined()              { assert.notEqual(val, undefined); },
-    toBeUndefined()            { assert.equal(val, undefined); },
+    toBeUndefined()            { assert.strictEqual(val, undefined); },
     toBeTruthy()               { assert.ok(val); },
     toBeFalsy()                { assert.ok(!val); },
     toBeInstanceOf(cls: new (...a: never[]) => unknown) {

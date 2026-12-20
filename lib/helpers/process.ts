@@ -89,23 +89,11 @@ export function renice(child: ChildProcess, priority: number): void {
  */
 export function autoKillOnExit(child: ChildProcess, signal: NodeJS.Signals = 'SIGTERM'): () => void {
   const safeSignal = isWindows ? 'SIGKILL' : signal;
-  const handler = () => {
-    try { child.kill(safeSignal); } catch { /* ok */ }
-    // Re-raise the signal so Node.js still exits with the default behavior
-    if (!isWindows) process.kill(process.pid!, safeSignal);
-  };
-
-  process.on('exit',    handler);
-  process.on('SIGINT',  handler);
-  process.on('SIGTERM', handler);
-  if (typeof (globalThis as Record<string, unknown>)['addEventListener'] === 'function') {
-    try {
-      ((globalThis as Record<string, unknown>)['addEventListener'] as (...args: unknown[]) => unknown)('beforeunload', handler);
-    } catch { /* not available in all runtimes */ }
-  }
-
   let cleaned = false;
-  const cleanup = () => {
+
+  // Declared as function statements so the handler can detach itself before
+  // re-raising (see below) without a temporal-dead-zone hole.
+  function cleanup(): void {
     if (cleaned) return;
     cleaned = true;
     // 'on' is used above, so remove every registration, not just the first.
@@ -117,7 +105,27 @@ export function autoKillOnExit(child: ChildProcess, signal: NodeJS.Signals = 'SI
         ((globalThis as Record<string, unknown>)['removeEventListener'] as (...args: unknown[]) => unknown)('beforeunload', handler);
       } catch { /* not available in all runtimes */ }
     }
-  };
+  }
+
+  function handler(): void {
+    try { child.kill(safeSignal); } catch { /* ok */ }
+    // Re-raise the signal so Node.js still exits with the default behavior,
+    // but only after detaching: re-raising while this handler is still
+    // registered re-enters it forever, so Ctrl-C would never exit.
+    if (!isWindows) {
+      cleanup();
+      process.kill(process.pid!, safeSignal);
+    }
+  }
+
+  process.on('exit',    handler);
+  process.on('SIGINT',  handler);
+  process.on('SIGTERM', handler);
+  if (typeof (globalThis as Record<string, unknown>)['addEventListener'] === 'function') {
+    try {
+      ((globalThis as Record<string, unknown>)['addEventListener'] as (...args: unknown[]) => unknown)('beforeunload', handler);
+    } catch { /* not available in all runtimes */ }
+  }
 
   child.once('close', cleanup);
 

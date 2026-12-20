@@ -591,10 +591,12 @@ await run('HDR_SOURCE_PROPERTIES / SDR_TARGET_PROPERTIES describe bt2020pq → b
 await run('buildToneMapFilter() → zscale → tonemap → zscale chain', () => {
   const r = buildToneMapFilter();
   const parts = r.split(',');
-  if (parts.length !== 3) throw new Error(`expected 3 stages, got ${parts.length}: ${r}`);
-  if (!parts[0].startsWith('zscale=t=linear')) throw new Error(`stage 1: ${parts[0]}`);
-  if (!parts[1].startsWith('tonemap=tonemap=mobius')) throw new Error(`stage 2: ${parts[1]}`);
-  if (!parts[2].startsWith('zscale=t=bt709')) throw new Error(`stage 3: ${parts[2]}`);
+  if (parts.length !== 4) throw new Error(`expected 4 stages, got ${parts.length}: ${r}`);
+  if (!parts[0]!.startsWith('zscale=tin=smpte2084')) throw new Error(`stage 1: ${parts[0]}`);
+  if (!parts[0]!.includes('t=linear')) throw new Error(`stage 1 has no linear conversion: ${parts[0]}`);
+  if (!parts[1]!.startsWith('tonemap=tonemap=mobius')) throw new Error(`stage 2: ${parts[1]}`);
+  if (!parts[2]!.startsWith('zscale=t=bt709')) throw new Error(`stage 3: ${parts[2]}`);
+  if (parts[3] !== 'format=yuv420p') throw new Error(`stage 4: ${parts[3]}`);
 });
 
 await run('buildToneMapFilter uses zscale SHORT option names (t/p/m/r, not width=)', () => {
@@ -602,8 +604,10 @@ await run('buildToneMapFilter uses zscale SHORT option names (t/p/m/r, not width
   // rejects it with "Invalid size 'bt2020'".
   const r = buildToneMapFilter();
   if (/zscale=[^,]*\b(width|height)=/.test(r)) throw new Error(`uses long pixel options: ${r}`);
-  if (!/zscale=t=linear[^,]*:p=bt2020/.test(r)) throw new Error(`primaries not set via p=: ${r}`);
-  if (!/:m=bt2020nc/.test(r)) throw new Error(`matrix not set via m=: ${r}`);
+  if (!/zscale=[^,]*:pin=bt2020/.test(r)) throw new Error(`input primaries not set via pin=: ${r}`);
+  if (!/zscale=[^,]*:min=bt2020nc/.test(r)) throw new Error(`input matrix not set via min=: ${r}`);
+  // The input transfer must be tin=, not a second t= that overrides t=linear.
+  if (!/(?:zscale=|:)tin=smpte2084/.test(r)) throw new Error(`input transfer not set via tin=: ${r}`);
   console.log(`      ${r}`);
 });
 
@@ -675,15 +679,16 @@ await run('buildToneMapFilter validates peak / targetPeak / desaturation', () =>
 
 await run('buildToneMapFilter({normalizeInput:false}) → drops the leading zscale', () => {
   const r = buildToneMapFilter({ normalizeInput: false });
-  if (r.split(',').length !== 2) throw new Error(`got: ${r}`);
-  if (r.includes('zscale=t=linear')) throw new Error(`normalize zscale should be gone: ${r}`);
+  if (r.split(',').length !== 3) throw new Error(`got: ${r}`);
+  if (r.includes('t=linear')) throw new Error(`normalize zscale should be gone: ${r}`);
 });
 
 await run('buildToneMapFilter({output:"smpte170m"}) → final zscale uses that target', () => {
   const r = buildToneMapFilter({ output: 'smpte170m' });
-  if (!r.endsWith('zscale=t=smpte170m:p=smpte170m:m=smpte170m:r=tv')) {
+  if (!r.includes('zscale=t=smpte170m:p=smpte170m:m=smpte170m:r=tv')) {
     throw new Error(`got: ${r}`);
   }
+  if (!r.endsWith('format=yuv420p')) throw new Error(`got: ${r}`);
 });
 
 if (HAS_ZSCALE && HAS_TONEMAP && ZSCALE_CONVERTS) {
@@ -838,51 +843,51 @@ await run('interpolateFrames({fps:30, method:"dup"}) → real file at 30fps', as
   console.log(`      avg_frame_rate=${rate}`);
 });
 
-await run('buildSceneCutArgs([t=2,t=4]) → windows [0,2] and [2,4]', () => {
-  const args = buildSceneCutArgs([
+await run('buildSceneCutArgs([t=2,t=4]) → windows [0,2], [2,4] and the tail', () => {
+  const windows = buildSceneCutArgs([
     { timestamp: 2, sceneNumber: 1 }, { timestamp: 4, sceneNumber: 1 },
   ]);
-  // ffmpeg seeks with -ss/-to; the first clip runs from the START of the file
-  if (args[0] !== '-ss' || args[1] !== '0.000') throw new Error(`first window: ${args.join(' ')}`);
-  if (args[2] !== '-to' || args[3] !== '2.000') throw new Error(`first window: ${args.join(' ')}`);
-  if (args[4] !== '-ss' || args[5] !== '2.000') throw new Error(`second window: ${args.join(' ')}`);
-  if (args[6] !== '-to' || args[7] !== '4.000') throw new Error(`second window: ${args.join(' ')}`);
-  if (args.length !== 8) throw new Error(`expected 8 args, got ${args.length}`);
+  const flat = windows.map(w => w.join(' '));
+  if (flat.length !== 3) throw new Error(`expected 3 windows, got ${JSON.stringify(flat)}`);
+  if (flat[0] !== '-ss 0.000 -to 2.000') throw new Error(`first window: ${flat[0]}`);
+  if (flat[1] !== '-ss 2.000 -to 4.000') throw new Error(`second window: ${flat[1]}`);
+  if (flat[2] !== '-ss 4.000') throw new Error(`tail window: ${flat[2]}`);
 });
 
-await run('buildSceneCutArgs([]) → no windows (single unbroken scene)', () => {
-  if (buildSceneCutArgs([]).length !== 0) throw new Error('expected no args');
+await run('buildSceneCutArgs([]) → one open-ended window', () => {
+  const windows = buildSceneCutArgs([]);
+  if (windows.length !== 1 || windows[0]?.join(' ') !== '-ss 0.000') throw new Error('expected one open-ended window');
 });
 
 await run('buildSceneCutArgs sorts unsorted boundaries', () => {
-  const args = buildSceneCutArgs([{ timestamp: 4, sceneNumber: 1 }, { timestamp: 1, sceneNumber: 1 }]);
-  if (args[1] !== '0.000' || args[3] !== '1.000') throw new Error(`got: ${args.join(' ')}`);
-  if (args[5] !== '1.000' || args[7] !== '4.000') throw new Error(`got: ${args.join(' ')}`);
+  const windows = buildSceneCutArgs([{ timestamp: 4, sceneNumber: 1 }, { timestamp: 1, sceneNumber: 1 }]);
+  const flat = windows.map(w => w.join(' '));
+  if (flat[0] !== '-ss 0.000 -to 1.000' || flat[1] !== '-ss 1.000 -to 4.000') throw new Error(`got: ${JSON.stringify(flat)}`);
 });
 
 await run('buildSceneCutArgs de-duplicates identical boundaries', () => {
-  const args = buildSceneCutArgs([
+  const windows = buildSceneCutArgs([
     { timestamp: 2, sceneNumber: 1 }, { timestamp: 2, sceneNumber: 1 }, { timestamp: 2, sceneNumber: 1 },
   ]);
-  if (args.length !== 4) throw new Error(`expected one window, got ${args.join(' ')}`);
+  if (windows.length !== 2) throw new Error(`expected two windows, got ${JSON.stringify(windows)}`);
 });
 
 await run('buildSceneCutArgs({trimStart:0.2}) shortens each window from its END', () => {
-  const args = buildSceneCutArgs([{ timestamp: 2, sceneNumber: 1 }, { timestamp: 4, sceneNumber: 1 }], { trimStart: 0.2 });
-  if (args[3] !== '1.800') throw new Error(`first window end: ${args[3]}`);
-  // the next window still STARTS at the boundary — only the tail is dropped
-  if (args[5] !== '2.000') throw new Error(`second window start: ${args[5]}`);
-  if (args[7] !== '3.800') throw new Error(`second window end: ${args[7]}`);
+  const windows = buildSceneCutArgs([{ timestamp: 2, sceneNumber: 1 }, { timestamp: 4, sceneNumber: 1 }], { trimStart: 0.2, endTime: 5 });
+  if (windows[0]?.[3] !== '1.800') throw new Error(`first window end: ${windows[0]?.[3]}`);
+  // the next window still STARTS at the boundary - only the tail is dropped
+  if (windows[1]?.[1] !== '2.000') throw new Error(`second window start: ${windows[1]?.[1]}`);
+  if (windows[1]?.[3] !== '3.800') throw new Error(`second window end: ${windows[1]?.[3]}`);
 });
 
 await run('buildSceneCutArgs({trimStart:5}) drops windows shorter than the trim', () => {
-  const args = buildSceneCutArgs([{ timestamp: 2, sceneNumber: 1 }], { trimStart: 5 });
-  if (args.length !== 0) throw new Error(`expected the window to be dropped, got ${args.join(' ')}`);
+  const windows = buildSceneCutArgs([{ timestamp: 2, sceneNumber: 1 }], { trimStart: 5, endTime: 5 });
+  if (windows.length !== 0) throw new Error(`expected the window to be dropped, got ${JSON.stringify(windows)}`);
 });
 
 await run('buildSceneCutArgs({endTime:3}) clips later boundaries', () => {
-  const args = buildSceneCutArgs([{ timestamp: 2, sceneNumber: 1 }, { timestamp: 4, sceneNumber: 1 }], { endTime: 3 });
-  if (args[7] !== '3.000') throw new Error(`got: ${args.join(' ')}`);
+  const windows = buildSceneCutArgs([{ timestamp: 2, sceneNumber: 1 }, { timestamp: 4, sceneNumber: 1 }], { endTime: 3 });
+  if (windows[1]?.[3] !== '3.000') throw new Error(`got: ${JSON.stringify(windows)}`);
 });
 
 await run('buildSceneCutArgs({trimStart:-1}) → RangeError', () => {
@@ -960,6 +965,40 @@ await run('removeSilence on a tone with a silent gap → shorter output', async 
   const d1 = Number(after.format?.duration);
   console.log(`      ${d0.toFixed(2)}s → ${d1.toFixed(2)}s`);
   if (!(d1 < d0)) throw new Error(`expected the output to be shorter: ${d0} → ${d1}`);
+});
+
+await run('removeSilence on a video keeps audio and video in sync', async () => {
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error',
+    '-f', 'lavfi', '-i', 'testsrc=duration=3:size=160x90:rate=15',
+    '-i', p('tone_gap.wav'), '-shortest',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', p('av_gap.mp4')]);
+  const probeJson = (file: string) => JSON.parse(
+    execFileSync('ffprobe', ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', file], { encoding: 'utf8' }),
+  ) as { format?: { duration?: string }; streams?: { codec_type?: string; duration?: string }[] };
+  const before = Number(probeJson(p('av_gap.mp4')).format?.duration);
+  await removeSilence({ input: p('av_gap.mp4'), output: p('av_trimmed.mp4'), threshold: -50, minDuration: 0.2 });
+
+await run('cutToScenes keeps every window', async () => {
+  const duration = (file: string) => Number(JSON.parse(
+    execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'json', file], { encoding: 'utf8' }),
+  ).format?.duration);
+  await cutToScenes({ input: p('cut.mp4'), output: p('cut_scenes.mp4'), threshold: 0.1 });
+  const source = duration(p('cut.mp4'));
+  const result = duration(p('cut_scenes.mp4'));
+  // The windows tile the input, so the concatenation must be as long as it.
+  if (Math.abs(result - source) > 0.5) throw new Error(`expected ~${source}s of scenes, got ${result}s`);
+});
+  const info = probeJson(p('av_trimmed.mp4'));
+  const after = Number(info.format?.duration);
+  if (!(after < before - 0.2)) throw new Error(`expected a shorter output: ${before} → ${after}`);
+  const video = info.streams?.find((st) => st.codec_type === 'video');
+  const audio = info.streams?.find((st) => st.codec_type === 'audio');
+  if (video === undefined || audio === undefined) throw new Error('expected both streams in the output');
+  const vd = Number(video.duration);
+  const ad = Number(audio.duration);
+  if (Number.isFinite(vd) && Number.isFinite(ad) && Math.abs(vd - ad) > 0.3) {
+    throw new Error(`A/V desync: video ${vd}s vs audio ${ad}s`);
+  }
 });
 
 await run('buildSegmentArgs forces keyframes at the segment boundaries', () => {
