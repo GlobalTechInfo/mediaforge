@@ -299,8 +299,9 @@ export function spawnFFmpeg(opts: SpawnOptions): FFmpegProcess {
    * stays alive forever, which on a timeout would mean the process never exits
    * and the caller's promise hangs with it.
    */
-  const terminate = (): void => {
-    signalChild(child, 'SIGTERM', killProcessGroup);
+  const terminate = (initial: NodeJS.Signals = 'SIGTERM'): void => {
+    signalChild(child, initial, killProcessGroup);
+    if (initial === 'SIGKILL') return;
     if (killGracePeriodMs <= 0) {
       signalChild(child, 'SIGKILL', killProcessGroup);
       return;
@@ -320,6 +321,9 @@ export function spawnFFmpeg(opts: SpawnOptions): FFmpegProcess {
       if (settled) return;
       settled = true;
       clearTimers();
+      // The child is about to be killed, so stop listening to the caller's
+      // signal; otherwise the listener outlives this encode.
+      signal?.removeEventListener('abort', onAbort);
       const stderrOutput = stderrSnapshot();
       releaseStderr();
       emitter.emit('error', new FFmpegTimeoutError(timeout, stderrOutput));
@@ -393,7 +397,7 @@ export function spawnFFmpeg(opts: SpawnOptions): FFmpegProcess {
     /** Terminate the child, defaulting to an escalating SIGTERM. */
     kill(signalName: NodeJS.Signals = 'SIGTERM') {
       clearTimers();
-      signalChild(child, signalName, killProcessGroup);
+      terminate(signalName);
     },
   };
 }

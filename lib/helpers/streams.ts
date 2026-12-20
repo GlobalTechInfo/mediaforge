@@ -97,6 +97,9 @@ export function pipeThrough(opts: PipeOptions): PipeProcess {
   if (inputFormat) args.push('-f', inputFormat);
   args.push('-i', 'pipe:0');
 
+  // The progress blocks are only written when ffmpeg is asked for them.
+  if (parseProgress && !outputArgs.includes('-progress')) args.push('-progress', 'pipe:2');
+
   args.push(...outputArgs);
 
   if (outputFormat) args.push('-f', outputFormat);
@@ -231,6 +234,12 @@ export function streamOutput(opts: StreamOutputOptions): Readable {
   child.on('close', (code, signal) => {
     if (code !== 0 && code !== null) {
       pass.destroy(new FFmpegSpawnError(code, signal, stderrTail));
+      return;
+    }
+    // A null exit code with a signal means the child was killed (SIGKILL,
+    // OOM, ...). That is not a clean end, and the output is truncated.
+    if (code === null && signal !== null) {
+      pass.destroy(new FFmpegSpawnError(null, signal, stderrTail));
       return;
     }
     pass.end();

@@ -50,6 +50,8 @@ interface Job<T> {
   resolve: (value: T) => void;
   reject: (error: unknown) => void;
   signal?: AbortSignal;
+  /** Remove the abort listener this job registered, once. */
+  detachAbort?: () => void;
 }
 
 /**
@@ -110,7 +112,9 @@ export class FFmpegQueue {
    * @throws {FFmpegError} `VALIDATION_FAILED` when `maxPending` is exceeded.
    */
   run<T>(run: () => Promise<T>, options: { signal?: AbortSignal } = {}): Promise<T> {
-    if (this.#queue.length >= this.#maxPending) {
+    // Reject only when the queue is full *and* no slot is free: with
+    // maxPending 0 a job can still start immediately.
+    if (this.#queue.length >= this.#maxPending && this.#running.size >= this.#concurrency) {
       this.#rejected++;
       return Promise.reject(
         new FFmpegError(
@@ -133,17 +137,19 @@ export class FFmpegQueue {
         reject(signalError(options.signal.reason));
         return;
       }
-      options.signal?.addEventListener(
-        'abort',
-        () => {
+      if (options.signal !== undefined) {
+        const signal = options.signal;
+        const onAbort = () => {
+          job.detachAbort?.();
           const index = this.#queue.indexOf(job as unknown as Job<unknown>);
           if (index !== -1) {
             this.#queue.splice(index, 1);
-            reject(signalError(options.signal?.reason));
+            reject(signalError(signal.reason));
           }
-        },
-        { once: true },
-      );
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+        job.detachAbort = () => signal.removeEventListener('abort', onAbort);
+      }
 
       this.#queue.push(job as unknown as Job<unknown>);
       this.#drain();
@@ -163,6 +169,9 @@ export class FFmpegQueue {
     while (this.#running.size < this.#concurrency && this.#queue.length > 0) {
       const job = this.#queue.shift();
       if (job === undefined) return;
+      // The job is no longer cancellable while it waits; the encode gets its
+      // own signal through job.run.
+      job.detachAbort?.();
 
       const started = Promise.resolve()
         .then(job.run)
@@ -177,6 +186,7 @@ export class FFmpegQueue {
           },
         )
         .finally(() => {
+          job.detachAbort?.();
           this.#running.delete(started);
           // A finished slot may unblock the next waiter.
           this.#drain();

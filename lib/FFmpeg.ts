@@ -5,6 +5,7 @@ import {
   formatVersion,
 } from './utils/version.ts';
 import {
+  asArgvPath,
   buildGlobalArgs,
   buildInputArgs,
   toBitrate,
@@ -554,7 +555,9 @@ export class FFmpegBuilder {
       const v = this.getVersion();
       return v.major > 5 || (v.major === 5 && v.minor >= 1);
     } catch {
-      return true;
+      // Unknown version: -vsync still works on 5.1+ (deprecated), while
+      // -fps_mode does not exist on 4.x, so fall back to the old name.
+      return false;
     }
   }
 
@@ -605,7 +608,7 @@ export class FFmpegBuilder {
       if (opts.extraArgs !== undefined) args.push(...opts.extraArgs);
 
       // 6. Output path
-      args.push(path);
+      args.push(asArgvPath(path));
     }
 
     return args;
@@ -677,15 +680,9 @@ export class FFmpegBuilder {
    * );
    */
   async run(opts: RunOptions = {}): Promise<void> {
+    // Validation (when requested) happens inside _buildSpawnOpts, before
+    // anything is spawned.
     const spawnOpts = this._buildSpawnOpts(opts);
-
-    // Validation runs before anything is spawned, so a bad path costs no work.
-    if (opts.validate === true) {
-      assertValidIo(
-        this._inputs.map((entry) => entry.path),
-        this._outputs.map((entry) => entry.path),
-      );
-    }
 
     const retry = opts.retry;
     if (retry === undefined || (retry.retries ?? 0) < 1) {

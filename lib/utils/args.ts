@@ -25,6 +25,16 @@ export function flattenArgs(entries: ArgEntry[]): string[] {
 }
 
 /**
+ * Make a path safe as a bare argv entry.
+ *
+ * ffmpeg and ffprobe parse a positional argument starting with '-' as an
+ * option, so a relative path like "-clip.mp4" has to be written "./-clip.mp4".
+ */
+export function asArgvPath(filePath: string): string {
+  return filePath.startsWith('-') ? `./${filePath}` : filePath;
+}
+
+/**
  * Convert a duration value (string or number of seconds) to an ffmpeg time string.
  * Numbers are passed as-is (ffmpeg accepts seconds as a float).
  * Strings are passed through unchanged.
