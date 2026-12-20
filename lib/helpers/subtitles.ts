@@ -93,7 +93,13 @@ export async function extractSubtitles(opts: ExtractSubtitlesOptions): Promise<v
 
 // ─── Subtitle conversion ────────────────────────────────────────────────────
 
-/** Subtitle containers ffmpeg's mov/mp4 muxer accepts. */
+/**
+ * Subtitle formats mediaforge can name.
+ *
+ * `text` is ffmpeg's raw-text subtitle codec: the srt muxer accepts it, but a
+ * `.txt` extension selects no muxer, so text output is written as `.srt` (see
+ * {@link subtitleExtensionFor}).
+ */
 export type SubtitleFormat = 'srt' | 'ass' | 'ssa' | 'vtt' | 'webvtt' | 'mov_text' | 'text' | 'subrip';
 
 /**
@@ -129,7 +135,8 @@ export function subtitleExtensionFor(format: SubtitleFormat): string {
     case 'vtt': return '.vtt';
     case 'ass':
     case 'ssa': return '.ass';
-    case 'text': return '.txt';
+    // Raw text has no muxer of its own; the srt muxer accepts the codec.
+    case 'text': return '.srt';
     default: return '.srt';
   }
 }
@@ -149,9 +156,9 @@ export interface ConvertSubtitlesOptions {
    */
   shiftSeconds?: number;
   /**
-   * Rescale cue timings so each cue's duration matches its on-screen duration
-   * (`-fix_sub_duration`). Often needed after a VFR → CFR conversion, where
-   * subtitle timing drifts out of sync with the video.
+   * Clamp each cue's end to the start of the next cue. Often needed after a
+   * VFR → CFR conversion, where subtitle timing drifts out of sync with the
+   * video.
    */
   fixDuration?: boolean;
   /** Burn the subtitles in as well as converting them. Default: false */
@@ -216,15 +223,29 @@ async function withTempDir<T>(fn: (tmpDir: string) => Promise<T>): Promise<T> {
 function clampCueEnds(body: string, format: 'srt' | 'ass'): string {
   const lines = body.split('\n');
   const cues: { line: number; startMs: number; endMs: number }[] = [];
+  // A whole SRT timing line, optionally followed by cue settings. Cue text can
+  // contain timestamp-shaped lines, so a match alone is not enough - it also
+  // has to be where the SRT grammar puts a timing line.
+  const srtTiming = /^(\d+:\d{2}:\d{2},\d{3}) --!?> (\d+:\d{2}:\d{2},\d{3})(?:\s.*)?$/;
+  const assTiming = /^\d+:\d{2}:\d{2}\.\d{2}$/;
+  let expectTiming = true;
   lines.forEach((line, index) => {
     if (format === 'ass') {
       if (!line.startsWith('Dialogue:')) return;
       const fields = line.split(',');
+      if (!assTiming.test(fields[1] ?? '') || !assTiming.test(fields[2] ?? '')) return;
       cues.push({ line: index, startMs: stampToMs(fields[1]!), endMs: stampToMs(fields[2]!) });
-    } else {
-      const m = /^([\d:,.]+) --!?> ([\d:,.]+)/.exec(line);
-      if (m) cues.push({ line: index, startMs: stampToMs(m[1]!), endMs: stampToMs(m[2]!) });
+      return;
     }
+    const trimmed = line.trim();
+    if (trimmed === '') {
+      expectTiming = true;
+      return;
+    }
+    if (/^\d+$/.test(trimmed)) return; // cue number; the timing line follows
+    const m = expectTiming ? srtTiming.exec(line) : null;
+    if (m) cues.push({ line: index, startMs: stampToMs(m[1]!), endMs: stampToMs(m[2]!) });
+    expectTiming = false;
   });
 
   for (const cue of cues) {
@@ -354,11 +375,11 @@ export interface FixSubtitleDurationOptions {
 }
 
 /**
- * Rescale subtitle timings after a frame-rate conversion.
+ * Correct subtitle cue durations after a frame-rate conversion.
  *
- * `fix_sub_duration` rewrites each cue's end time to match how long it was
- * actually displayed, which is the fix for subtitles that drift out of sync
- * after a VFR → CFR or a speed change.
+ * Each cue's end is clamped to the start of the next cue, which is the fix for
+ * subtitles that drift out of sync after a VFR → CFR or a speed change. ASS
+ * layout is preserved when the output is ASS/SSA.
  */
 export async function fixSubtitleDuration(opts: FixSubtitleDurationOptions): Promise<void> {
   const { input, output, format = 'srt', streamIndex = 0, binary = resolveBinary() } = opts;

@@ -1176,7 +1176,7 @@ await run('subtitleCodecFor("bogus") → throws listing valid formats', () => {
 await run('subtitleExtensionFor maps formats to the extension ffmpeg picks', () => {
   const cases: [string, string][] = [
     ['srt', '.srt'], ['subrip', '.srt'], ['ass', '.ass'], ['ssa', '.ass'],
-    ['vtt', '.vtt'], ['webvtt', '.vtt'], ['mov_text', '.m4v'], ['text', '.txt'],
+    ['vtt', '.vtt'], ['webvtt', '.vtt'], ['mov_text', '.m4v'], ['text', '.srt'],
   ];
   for (const [fmt, ext] of cases) {
     const r = subtitleExtensionFor(fmt as never);
@@ -1302,6 +1302,19 @@ await run('fixSubtitleDuration keeps ASS layout while fixing durations', async (
   if (!/Dialogue: 0,0:00:00\.50,0:00:03\.00,/.test(body)) throw new Error(`cue 1 end not clamped: ${body}`);
   if (!/Dialogue: 1,0:00:00\.50,0:00:01\.00,/.test(body)) throw new Error(`twin cue changed: ${body}`);
   if (!/Dialogue: 0,0:00:03\.00,0:00:03\.90,/.test(body)) throw new Error('last cue was dropped');
+});
+
+await run('fixSubtitleDuration leaves arrow-shaped cue text alone', async () => {
+  fs.writeFileSync(p('tricky.srt'), [
+    '1', '00:00:00,500 --> 00:00:03,500', 'The range is 1 --> 2', '',
+    '2', '00:00:03,000 --> 00:00:05,000', '1 --> 2', '',
+  ].join('\n'));
+  await fixSubtitleDuration({ input: p('tricky.srt'), output: p('tricky_fixed.srt'), format: 'srt' });
+  const body = fs.readFileSync(p('tricky_fixed.srt'), 'utf8');
+  if (!body.includes('The range is 1 --> 2')) throw new Error(`cue text was dropped: ${body}`);
+  if (!/^1 --> 2$/m.test(body)) throw new Error(`arrow-shaped text was removed: ${body}`);
+  if (!/^00:00:00,500 --!?> 00:00:03,000$/m.test(body)) throw new Error(`cue 1 end was not clamped: ${body}`);
+  if (!/^00:00:03,000 --!?> 00:00:05,000$/m.test(body)) throw new Error(`cue 2 timing changed: ${body}`);
 });
 
 await run('fixSubtitleDuration rejects a negative stream index', async () => {

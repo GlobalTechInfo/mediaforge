@@ -1284,7 +1284,7 @@ import { convertSubtitles, fixSubtitleDuration, subtitleCodecFor } from 'mediafo
 // Convert an embedded track
 await convertSubtitles({ input: 'in.mkv', output: 'out.srt', format: 'srt' });
 
-// Rescale cue timings after a VFR → CFR or speed change
+// Clamp cue ends to the next cue after a VFR → CFR or speed change
 await fixSubtitleDuration({ input: 'in.mkv', output: 'out.srt' });
 
 // Shift every cue later (mutually exclusive with fixDuration)
