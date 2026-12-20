@@ -21,32 +21,31 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
 
 const typedocDir = path.join(root, 'node_modules/typedoc');
-const typedocPkg = path.join(typedocDir, 'package.json');
-if (!existsSync(typedocPkg)) process.exit(0);
+if (!existsSync(path.join(typedocDir, 'package.json'))) process.exit(0);
 
-if (String(readJson(typedocPkg).dependencies?.minimatch ?? '').includes('11')) {
-  process.exit(0);
-}
-
-// typedoc may load its own copy of minimatch rather than the hoisted one.
+// typedoc may load its own copy of minimatch rather than the hoisted one, so
+// decide from the version it actually resolves.
 const minimatchPkg = [
   path.join(typedocDir, 'node_modules/minimatch/package.json'),
   path.join(root, 'node_modules/minimatch/package.json'),
 ].find(existsSync);
-if (minimatchPkg === undefined || !readJson(minimatchPkg).version.startsWith('11.')) {
-  process.exit(0);
-}
+if (minimatchPkg === undefined) process.exit(0);
+
+const minimatchMajor = Number.parseInt(readJson(minimatchPkg).version.split('.')[0], 10);
+if (!(minimatchMajor >= 11)) process.exit(0);
 
 const file = path.join(typedocDir, 'dist/node-utils.js');
 if (!existsSync(file)) process.exit(0);
 
 const source = readFileSync(file, 'utf8');
+if (!/mini\.matchOne\s*\(/.test(source)) process.exit(0);
+
 const patched = source.replaceAll(
   /return mini\.set\.some\(\(row\) => mini\.matchOne\(\s*childPath,\s*row,\s*\/\* partial \*\/\s*true\s*\)\);/g,
   'return mini.match(childPath.join("/"), true);',
 );
 
-const remaining = patched.match(/mini\.matchOne\(/g)?.length ?? 0;
+const remaining = patched.match(/mini\.matchOne\s*\(/g)?.length ?? 0;
 if (remaining > 0) {
   console.error(
     `patch-typedoc: ${remaining} matchOne call(s) left in typedoc/dist/node-utils.js. Update this patch.`,
@@ -55,7 +54,6 @@ if (remaining > 0) {
 }
 
 if (patched === source) {
-  if (source.includes('mini.match(childPath.join("/"), true)')) process.exit(0);
   console.error(
     'patch-typedoc: minimatch 11 is installed but no matchOne call was found in typedoc/dist/node-utils.js. Update this patch.',
   );
