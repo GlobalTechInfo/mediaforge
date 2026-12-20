@@ -1274,7 +1274,13 @@ await run('fixSubtitleDuration clamps a cue end to the next cue start', async ()
   await fixSubtitleDurationFn({ input: p('overlap_subs.mkv'), output: p('fixed.vtt'), format: 'webvtt' });
   const vtt = fs.readFileSync(p('fixed.vtt'), 'utf8');
   if (!vtt.startsWith('WEBVTT')) throw new Error('webvtt header missing');
-  if ([...vtt.matchAll(/^\d{2}:\d{2}\.\d{3} --!?> \d{2}:\d{2}\.\d{3}/gm)].length !== 2) throw new Error(`expected 2 vtt cues, got: ${vtt}`);
+  const vttCues = [...vtt.matchAll(/^(\d{2}:\d{2}\.\d{3}) --!?> (\d{2}:\d{2}\.\d{3})\n(.*)$/gm)]
+    .map((m) => ({ start: m[1]!, end: m[2]!, text: m[3]! }));
+  const toVtt = (stamp: string) => stamp.replace(/^00:/, '').replace(',', '.');
+  if (vttCues.length !== 2) throw new Error(`expected 2 vtt cues, got: ${vtt}`);
+  if (vttCues[0]!.end !== vttCues[1]!.start) throw new Error(`vtt cue 1 end ${vttCues[0]!.end} not clamped to cue 2 start ${vttCues[1]!.start}`);
+  if (vttCues[0]!.text !== 'Hello world' || vttCues[1]!.text !== 'Test subtitle') throw new Error(`vtt cue text changed: ${vtt}`);
+  if (vttCues[1]!.end !== toVtt(plain[1]!.end)) throw new Error(`vtt last cue end changed: ${plain[1]!.end} -> ${vttCues[1]!.end}`);
 });
 
 await run('fixSubtitleDuration keeps ASS layout while fixing durations', async () => {
@@ -1286,13 +1292,16 @@ await run('fixSubtitleDuration keeps ASS layout while fixing durations', async (
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
     'Dialogue: 0,0:00:00.50,0:00:03.50,Default,,0,0,0,,{\\pos(100,100)}Hello',
+    'Dialogue: 1,0:00:00.50,0:00:01.00,Default,,0,0,0,,{\\pos(200,200)}Twin',
     'Dialogue: 0,0:00:03.00,0:00:03.90,Default,,0,0,0,,World',
   ].join('\n'));
   await fixSubtitleDurationFn({ input: p('layout.ass'), output: p('layout_fixed.ass'), format: 'ass' });
   const body = fs.readFileSync(p('layout_fixed.ass'), 'utf8');
   if (!body.includes('PlayResX: 640')) throw new Error('script resolution was not preserved');
   if (!body.includes('\\pos(100,100)')) throw new Error('inline override was not preserved');
+  if (!body.includes('\\pos(200,200)')) throw new Error('an event sharing a start time was dropped');
   if (!/Dialogue: 0,0:00:00\.50,0:00:03\.00,/.test(body)) throw new Error(`cue 1 end not clamped: ${body}`);
+  if (!/Dialogue: 1,0:00:00\.50,0:00:01\.00,/.test(body)) throw new Error(`twin cue changed: ${body}`);
   if (!/Dialogue: 0,0:00:03\.00,0:00:03\.90,/.test(body)) throw new Error('last cue was dropped');
 });
 
