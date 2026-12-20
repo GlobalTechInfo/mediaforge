@@ -1302,7 +1302,7 @@ await run('fixSubtitleDuration rejects a negative stream index', async () => {
     await fixSubtitleDurationFn({ input: p('with_subs.mkv'), output: p('x.srt'), streamIndex: -1 });
   } catch (e) {
     threw = true;
-    if (!(e instanceof RangeError)) throw new Error(`wrong error type: ${(e as Error).constructor.name}`);
+    if (!(e instanceof RangeError)) throw new Error(`wrong error type: ${(e as Error).constructor.name}`, { cause: e });
   }
   if (!threw) throw new Error('expected a RangeError');
 });
