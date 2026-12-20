@@ -1271,6 +1271,10 @@ await run('fixSubtitleDuration clamps a cue end to the next cue start', async ()
   if (fixed[0]!.end === plain[0]!.end) throw new Error(`cue 1 end was not shortened (${plain[0]!.end})`);
   if (fixed[1]!.end !== plain[1]!.end) throw new Error(`last cue end changed: ${plain[1]!.end} -> ${fixed[1]!.end}`);
   if (JSON.stringify(cuePairs(p('fixed_convert.srt'))) !== JSON.stringify(fixed)) throw new Error('convertSubtitles(fixDuration) disagrees with fixSubtitleDuration');
+  await fixSubtitleDurationFn({ input: p('overlap_subs.mkv'), output: p('fixed.vtt'), format: 'webvtt' });
+  const vtt = fs.readFileSync(p('fixed.vtt'), 'utf8');
+  if (!vtt.startsWith('WEBVTT')) throw new Error('webvtt header missing');
+  if ([...vtt.matchAll(/^\d{2}:\d{2}\.\d{3} --!?> \d{2}:\d{2}\.\d{3}/gm)].length !== 2) throw new Error(`expected 2 vtt cues, got: ${vtt}`);
 });
 
 await run('buildVarStreamMap → "v:0,a:0,name:1080p v:1,a:1,name:720p"', () => {
