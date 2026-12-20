@@ -72,7 +72,7 @@ function ff(args: string): void {
   } catch (e) {
     const err = e as { stderr?: Buffer };
     const line = err.stderr?.toString().split('\n').find(l => /error|invalid|Unable|No such/i.test(l));
-    throw new Error(`fixture ${target} failed\n${line ?? ''}`);
+    throw new Error(`fixture ${target} failed\n${line ?? ''}`, { cause: e });
   }
 }
 
