@@ -1277,6 +1277,36 @@ await run('fixSubtitleDuration clamps a cue end to the next cue start', async ()
   if ([...vtt.matchAll(/^\d{2}:\d{2}\.\d{3} --!?> \d{2}:\d{2}\.\d{3}/gm)].length !== 2) throw new Error(`expected 2 vtt cues, got: ${vtt}`);
 });
 
+await run('fixSubtitleDuration keeps ASS layout while fixing durations', async () => {
+  fs.writeFileSync(p('layout.ass'), [
+    '[Script Info]', 'ScriptType: v4.00+', 'PlayResX: 640', 'PlayResY: 480', '',
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+    'Style: Default,Arial,20,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,10,1', '',
+    '[Events]',
+    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+    'Dialogue: 0,0:00:00.50,0:00:03.50,Default,,0,0,0,,{\\pos(100,100)}Hello',
+    'Dialogue: 0,0:00:03.00,0:00:03.90,Default,,0,0,0,,World',
+  ].join('\n'));
+  await fixSubtitleDurationFn({ input: p('layout.ass'), output: p('layout_fixed.ass'), format: 'ass' });
+  const body = fs.readFileSync(p('layout_fixed.ass'), 'utf8');
+  if (!body.includes('PlayResX: 640')) throw new Error('script resolution was not preserved');
+  if (!body.includes('\\pos(100,100)')) throw new Error('inline override was not preserved');
+  if (!/Dialogue: 0,0:00:00\.50,0:00:03\.00,/.test(body)) throw new Error(`cue 1 end not clamped: ${body}`);
+  if (!/Dialogue: 0,0:00:03\.00,0:00:03\.90,/.test(body)) throw new Error('last cue was dropped');
+});
+
+await run('fixSubtitleDuration rejects a negative stream index', async () => {
+  let threw = false;
+  try {
+    await fixSubtitleDurationFn({ input: p('with_subs.mkv'), output: p('x.srt'), streamIndex: -1 });
+  } catch (e) {
+    threw = true;
+    if (!(e instanceof RangeError)) throw new Error(`wrong error type: ${(e as Error).constructor.name}`);
+  }
+  if (!threw) throw new Error('expected a RangeError');
+});
+
 await run('buildVarStreamMap → "v:0,a:0,name:1080p v:1,a:1,name:720p"', () => {
   const r = buildVarStreamMapFn([
     { name: '1080p', resolution: '1920x1080', videoBitrate: '5M' },
