@@ -1254,6 +1254,27 @@ describe('autoKillOnExit + renice + killAllFFmpeg coverage', () => {
     assert.ok(!process.listeners('SIGTERM').includes(handler), 'handler must detach before re-raising');
   });
 
+  it('autoKillOnExit: wires and unwires beforeunload when the runtime provides it', () => {
+    const g = globalThis as Record<string, unknown>;
+    const originalAdd = g['addEventListener'];
+    const originalRemove = g['removeEventListener'];
+    const registered = new Map<string, unknown>();
+    g['addEventListener'] = (name: string, fn: unknown) => { registered.set(name, fn); };
+    g['removeEventListener'] = (name: string) => { registered.delete(name); };
+    try {
+      const fake = { pid: 1234, kill: () => {}, once: () => {} } as unknown as Parameters<typeof autoKillOnExit>[0];
+      const unregister = autoKillOnExit(fake);
+      assert.ok(registered.has('beforeunload'), 'beforeunload was not registered');
+      unregister();
+      assert.ok(!registered.has('beforeunload'), 'beforeunload was not removed');
+    } finally {
+      if (originalAdd === undefined) delete g['addEventListener'];
+      else g['addEventListener'] = originalAdd;
+      if (originalRemove === undefined) delete g['removeEventListener'];
+      else g['removeEventListener'] = originalRemove;
+    }
+  });
+
   it('autoKillOnExit: handles kill() throwing (process already dead)', () => {
     // Exercise the catch block directly without process.emit which would kill test FFmpeg procs
     const fake: any = { pid: 99999, kill: () => { throw new Error('ESRCH'); } };
