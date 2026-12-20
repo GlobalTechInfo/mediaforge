@@ -188,6 +188,20 @@ await run('generate with_subs.mkv (h264 + aac + srt)', () => {
   );
 });
 
+await run('generate overlap_subs.mkv (cue 1 runs past cue 2 start)', () => {
+  fs.writeFileSync(
+    p('overlap.srt'),
+    '1\n00:00:00,500 --> 00:00:03,500\nHello world\n\n2\n00:00:03,000 --> 00:00:03,900\nTest subtitle\n',
+  );
+  ffmpegExec(
+    '-f lavfi -i testsrc=duration=4:size=320x180:rate=15 ' +
+    '-f lavfi -i sine=frequency=440:duration=4 ' +
+    '-i ' + p('overlap.srt') +
+    ' -c:v libx264 -preset ultrafast -c:a aac -c:s srt ' +
+    p('overlap_subs.mkv'),
+  );
+});
+
 await run('generate tone_gap.wav (tone, silence, tone)', () => {
   // Three separate inputs: a multi-source lavfi graph needs one -i per source,
   // not one -i with semicolon-separated filters.
@@ -1175,7 +1189,8 @@ await run('convertSubtitles mkv → srt sidecar with real cues', async () => {
   if (!fs.existsSync(p('converted.srt'))) throw new Error('output not created');
   const body = fs.readFileSync(p('converted.srt'), 'utf8');
   if (!body.includes('Hello world')) throw new Error(`cue text missing: ${JSON.stringify(body.slice(0, 120))}`);
-  if (!/\d{2}:\d{2}:\d{2},\d{3} --!?> \d{2}:\d{2}:\d{2},\d{3}/.test(body)) throw new Error('no cue timing lines');
+  // Anchored SRT cue timing; --!?> also parses the HTML comment end-tag form js/bad-tag-filter checks.
+  if (!/^\d{2}:\d{2}:\d{2},\d{3} --!?> \d{2}:\d{2}:\d{2},\d{3}/m.test(body)) throw new Error('no cue timing lines');
 });
 
 await run('convertSubtitles mkv → webvtt writes a WEBVTT header', async () => {
@@ -1239,10 +1254,65 @@ await run('convertSubtitles({burn:true}) burns into the video AND cleans up its 
   }
 });
 
-await run('fixSubtitleDuration rewrites cue end times', async () => {
-  await fixSubtitleDuration({ input: p('with_subs.mkv'), output: p('fixed.srt'), format: 'srt' });
-  if (!fs.existsSync(p('fixed.srt'))) throw new Error('output not created');
-  if (!/\d{2}:\d{2}:\d{2},\d{3} --!?> \d{2}:\d{2}:\d{2},\d{3}/.test(fs.readFileSync(p('fixed.srt'), 'utf8'))) throw new Error('no cue timings');
+const cuePairs = (file: string) =>
+  [...fs.readFileSync(file, 'utf8').matchAll(/(\d{2}:\d{2}:\d{2},\d{3}) --!?> (\d{2}:\d{2}:\d{2},\d{3})/g)]
+    .map((m) => ({ start: m[1]!, end: m[2]! }));
+
+await run('fixSubtitleDuration clamps a cue end to the next cue start', async () => {
+  await convertSubtitles({ input: p('overlap_subs.mkv'), output: p('overlap_plain.srt'), format: 'srt' });
+  await fixSubtitleDuration({ input: p('overlap_subs.mkv'), output: p('fixed.srt'), format: 'srt' });
+  await convertSubtitles({ input: p('overlap_subs.mkv'), output: p('fixed_convert.srt'), format: 'srt', fixDuration: true });
+  const plain = cuePairs(p('overlap_plain.srt'));
+  const fixed = cuePairs(p('fixed.srt'));
+  if (plain.length !== 2) throw new Error(`expected 2 source cues, got ${plain.length}`);
+  if (fixed.length !== 2) throw new Error(`expected 2 fixed cues (last cue dropped?), got ${fixed.length}`);
+  if (fixed[0]!.end !== fixed[1]!.start) throw new Error(`cue 1 end ${fixed[0]!.end} not clamped to cue 2 start ${fixed[1]!.start}`);
+  if (fixed[0]!.end === plain[0]!.end) throw new Error(`cue 1 end was not shortened (${plain[0]!.end})`);
+  if (fixed[1]!.end !== plain[1]!.end) throw new Error(`last cue end changed: ${plain[1]!.end} -> ${fixed[1]!.end}`);
+  if (JSON.stringify(cuePairs(p('fixed_convert.srt'))) !== JSON.stringify(fixed)) throw new Error('convertSubtitles(fixDuration) disagrees with fixSubtitleDuration');
+  await fixSubtitleDuration({ input: p('overlap_subs.mkv'), output: p('fixed.vtt'), format: 'webvtt' });
+  const vtt = fs.readFileSync(p('fixed.vtt'), 'utf8');
+  if (!vtt.startsWith('WEBVTT')) throw new Error('webvtt header missing');
+  const vttCues = [...vtt.matchAll(/^(\d{2}:\d{2}\.\d{3}) --!?> (\d{2}:\d{2}\.\d{3})\n(.*)$/gm)]
+    .map((m) => ({ start: m[1]!, end: m[2]!, text: m[3]! }));
+  const toVtt = (stamp: string) => stamp.replace(/^00:/, '').replace(',', '.');
+  if (vttCues.length !== 2) throw new Error(`expected 2 vtt cues, got: ${vtt}`);
+  if (vttCues[0]!.end !== vttCues[1]!.start) throw new Error(`vtt cue 1 end ${vttCues[0]!.end} not clamped to cue 2 start ${vttCues[1]!.start}`);
+  if (vttCues[0]!.text !== 'Hello world' || vttCues[1]!.text !== 'Test subtitle') throw new Error(`vtt cue text changed: ${vtt}`);
+  if (vttCues[1]!.end !== toVtt(plain[1]!.end)) throw new Error(`vtt last cue end changed: ${plain[1]!.end} -> ${vttCues[1]!.end}`);
+});
+
+await run('fixSubtitleDuration keeps ASS layout while fixing durations', async () => {
+  fs.writeFileSync(p('layout.ass'), [
+    '[Script Info]', 'ScriptType: v4.00+', 'PlayResX: 640', 'PlayResY: 480', '',
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+    'Style: Default,Arial,20,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,10,1', '',
+    '[Events]',
+    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+    'Dialogue: 0,0:00:00.50,0:00:03.50,Default,,0,0,0,,{\\pos(100,100)}Hello',
+    'Dialogue: 1,0:00:00.50,0:00:01.00,Default,,0,0,0,,{\\pos(200,200)}Twin',
+    'Dialogue: 0,0:00:03.00,0:00:03.90,Default,,0,0,0,,World',
+  ].join('\n'));
+  await fixSubtitleDuration({ input: p('layout.ass'), output: p('layout_fixed.ass'), format: 'ass' });
+  const body = fs.readFileSync(p('layout_fixed.ass'), 'utf8');
+  if (!body.includes('PlayResX: 640')) throw new Error('script resolution was not preserved');
+  if (!body.includes('\\pos(100,100)')) throw new Error('inline override was not preserved');
+  if (!body.includes('\\pos(200,200)')) throw new Error('an event sharing a start time was dropped');
+  if (!/Dialogue: 0,0:00:00\.50,0:00:03\.00,/.test(body)) throw new Error(`cue 1 end not clamped: ${body}`);
+  if (!/Dialogue: 1,0:00:00\.50,0:00:01\.00,/.test(body)) throw new Error(`twin cue changed: ${body}`);
+  if (!/Dialogue: 0,0:00:03\.00,0:00:03\.90,/.test(body)) throw new Error('last cue was dropped');
+});
+
+await run('fixSubtitleDuration rejects a negative stream index', async () => {
+  let threw = false;
+  try {
+    await fixSubtitleDuration({ input: p('with_subs.mkv'), output: p('x.srt'), streamIndex: -1 });
+  } catch (e) {
+    threw = true;
+    if (!(e instanceof RangeError)) throw new Error(`wrong error type: ${(e as Error).constructor.name}`, { cause: e });
+  }
+  if (!threw) throw new Error('expected a RangeError');
 });
 
 await run('buildVarStreamMap → "v:0,a:0,name:1080p v:1,a:1,name:720p"', () => {

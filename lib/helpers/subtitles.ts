@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import * as os from 'node:os';
+import path from 'node:path';
 import { FFmpegBuilder } from '../FFmpeg.ts';
 import { runFFmpeg } from '../process/spawn.ts';
 import { resolveBinary } from '../utils/binary.ts';
@@ -157,6 +160,128 @@ export interface ConvertSubtitlesOptions {
   binary?: string;
 }
 
+/** Format milliseconds as an SRT timestamp. */
+function msToSrtTime(ms: number): string {
+  const pad = (n: number, width = 2) => String(n).padStart(width, '0');
+  return `${pad(Math.floor(ms / 3_600_000))}:${pad(Math.floor(ms / 60_000) % 60)}:${pad(Math.floor(ms / 1000) % 60)},${pad(ms % 1000, 3)}`;
+}
+
+/** Format milliseconds as an ASS timestamp (H:MM:SS.cc). */
+function msToAssTime(ms: number): string {
+  const pad = (n: number, width = 2) => String(n).padStart(width, '0');
+  return `${Math.floor(ms / 3_600_000)}:${pad(Math.floor(ms / 60_000) % 60)}:${pad(Math.floor(ms / 1000) % 60)}.${pad(Math.floor((ms % 1000) / 10))}`;
+}
+
+/** Parse an SRT (HH:MM:SS,mmm) or ASS (H:MM:SS.cc) timestamp into milliseconds. */
+function stampToMs(stamp: string): number {
+  const [h, m, rest] = stamp.split(':');
+  const [seconds, fraction] = rest!.split(/[.,]/);
+  return ((Number(h) * 60 + Number(m)) * 60 + Number(seconds)) * 1000 + Number(fraction!.padEnd(3, '0'));
+}
+
+/**
+ * Working format for the duration fix. ASS keeps the script header, styles
+ * and inline overrides such as \pos(); SRT is the common denominator for the
+ * text-only formats.
+ */
+function intermediateFormatFor(format: SubtitleFormat): 'srt' | 'ass' {
+  return format === 'ass' || format === 'ssa' ? 'ass' : 'srt';
+}
+
+/** Reject stream indices that are not a plain non-negative integer. */
+function assertValidStreamIndex(streamIndex: number, fnName: string): void {
+  if (!Number.isInteger(streamIndex) || streamIndex < 0) {
+    throw new RangeError(`${fnName}: streamIndex must be a non-negative integer, got ${streamIndex}`);
+  }
+}
+
+/** Run `fn` with a fresh temp directory that is removed afterwards. */
+async function withTempDir<T>(fn: (tmpDir: string) => Promise<T>): Promise<T> {
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'mediaforge-subs-'));
+  try {
+    return await fn(tmpDir);
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Clamp each cue's end to the start of the next cue that starts later.
+ *
+ * This is the correction ffmpeg's `-fix_sub_duration` applies to text
+ * subtitles, done here because that option discards the final cue (FFmpeg
+ * ticket #10187) and drops events that share a start time. Working on the
+ * extracted text also keeps ASS layout intact.
+ */
+function clampCueEnds(body: string, format: 'srt' | 'ass'): string {
+  const lines = body.split('\n');
+  const cues: { line: number; startMs: number; endMs: number }[] = [];
+  lines.forEach((line, index) => {
+    if (format === 'ass') {
+      if (!line.startsWith('Dialogue:')) return;
+      const fields = line.split(',');
+      cues.push({ line: index, startMs: stampToMs(fields[1]!), endMs: stampToMs(fields[2]!) });
+    } else {
+      const m = /^([\d:,.]+) --!?> ([\d:,.]+)/.exec(line);
+      if (m) cues.push({ line: index, startMs: stampToMs(m[1]!), endMs: stampToMs(m[2]!) });
+    }
+  });
+
+  for (const cue of cues) {
+    const laterStarts = cues.map((c) => c.startMs).filter((start) => start > cue.startMs);
+    if (laterStarts.length === 0) continue;
+    const nextStart = Math.min(...laterStarts);
+    if (cue.endMs <= nextStart) continue;
+    const line = lines[cue.line]!;
+    if (format === 'ass') {
+      const fields = line.split(',');
+      fields[2] = msToAssTime(nextStart);
+      lines[cue.line] = fields.join(',');
+    } else {
+      lines[cue.line] = line.replace(/--!?> [\d:,.]+/, `--> ${msToSrtTime(nextStart)}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+/**
+ * Extract one subtitle stream and correct its cue durations.
+ *
+ * The working format follows the requested output: ASS stays ASS so layout
+ * (script resolution, styles, inline overrides) survives the correction.
+ */
+async function fixDurations(
+  input: string,
+  streamIndex: number,
+  binary: string,
+  tmpDir: string,
+  format: SubtitleFormat,
+): Promise<string> {
+  const intermediate = intermediateFormatFor(format);
+  const extracted = path.join(tmpDir, `extracted.${intermediate}`);
+  await runFFmpeg({
+    binary,
+    args: ['-y', '-i', input, '-map', `0:s:${streamIndex}`, '-c:s', intermediate, extracted],
+  });
+  writeFileSync(extracted, clampCueEnds(readFileSync(extracted, 'utf8'), intermediate));
+  return extracted;
+}
+
+/**
+ * Write the fixed file as the requested subtitle format.
+ *
+ * Always through ffmpeg, like the plain conversion path: it selects the
+ * container from the output extension instead of writing raw text there.
+ */
+async function writeSubtitleFile(
+  file: string,
+  output: string,
+  format: SubtitleFormat,
+  binary: string,
+): Promise<void> {
+  await runFFmpeg({ binary, args: ['-y', '-i', file, '-c:s', subtitleCodecFor(format), output] });
+}
+
 /**
  * Convert, retime and/or burn subtitles.
  *
@@ -176,6 +301,8 @@ export async function convertSubtitles(opts: ConvertSubtitlesOptions): Promise<v
     binary = resolveBinary(),
   } = opts;
 
+  assertValidStreamIndex(streamIndex, 'convertSubtitles');
+
   if (shiftSeconds !== undefined && fixDuration) {
     throw new Error('convertSubtitles: shiftSeconds and fixDuration cannot both be set — pick one timing fix');
   }
@@ -186,17 +313,21 @@ export async function convertSubtitles(opts: ConvertSubtitlesOptions): Promise<v
   if (burn) {
     // Burning needs the subtitles as a file on disk, so convert to a temp
     // sidecar first and then hand that to the existing burn implementation.
-    const { mkdtempSync, rmSync } = await import('node:fs');
-    const os = await import('node:os');
-    const pathMod = await import('node:path');
-    const tmpDir = mkdtempSync(pathMod.join(os.tmpdir(), 'mediaforge-subs-'));
-    const sidecar = pathMod.join(tmpDir, `converted${subtitleExtensionFor(format)}`);
-    try {
+    await withTempDir(async (tmpDir) => {
+      const sidecar = path.join(tmpDir, `converted${subtitleExtensionFor(format)}`);
       await convertSubtitles({ input, output: sidecar, format, streamIndex, ...(shiftSeconds !== undefined ? { shiftSeconds } : {}), ...(fixDuration ? { fixDuration } : {}), binary });
       await burnSubtitles({ input, subtitleFile: sidecar, output, videoCodec, binary });
-    } finally {
-      rmSync(tmpDir, { recursive: true, force: true });
-    }
+    });
+    return;
+  }
+
+  if (fixDuration) {
+    // Two passes: extract to the working format, then correct it there.
+    // See clampCueEnds for why ffmpeg's own option is not used.
+    await withTempDir(async (tmpDir) => {
+      const fixed = await fixDurations(input, streamIndex, binary, tmpDir, format);
+      await writeSubtitleFile(fixed, output, format, binary);
+    });
     return;
   }
 
@@ -208,12 +339,7 @@ export async function convertSubtitles(opts: ConvertSubtitlesOptions): Promise<v
   }
   args.push('-i', input);
 
-  const filters: string[] = [];
-  if (fixDuration) filters.push('fix_sub_duration');
-
-  const codec = subtitleCodecFor(format);
-  args.push('-map', `0:s:${streamIndex}`, '-c:s', codec);
-  if (filters.length > 0) args.push('-vf', filters.join(','));
+  args.push('-map', `0:s:${streamIndex}`, '-c:s', subtitleCodecFor(format));
   args.push(output);
 
   await runFFmpeg({ binary, args });
@@ -236,9 +362,10 @@ export interface FixSubtitleDurationOptions {
  */
 export async function fixSubtitleDuration(opts: FixSubtitleDurationOptions): Promise<void> {
   const { input, output, format = 'srt', streamIndex = 0, binary = resolveBinary() } = opts;
-  await runFFmpeg({
-    binary,
-    args: ['-y', '-i', input, '-map', `0:s:${streamIndex}`, '-c:s', subtitleCodecFor(format), '-vf', 'fix_sub_duration', output],
+  assertValidStreamIndex(streamIndex, 'fixSubtitleDuration');
+  await withTempDir(async (tmpDir) => {
+    const fixed = await fixDurations(input, streamIndex, binary, tmpDir, format);
+    await writeSubtitleFile(fixed, output, format, binary);
   });
 }
 
