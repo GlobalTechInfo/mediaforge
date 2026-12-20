@@ -257,6 +257,7 @@
     "integration/gaps3.test.ts": "battle-style harness; coverage is duplicated in deno-tests/integration/battle.test.ts",
     "integration/libgaps.test.ts": "battle-style harness; coverage is duplicated in deno-tests/integration/battle.test.ts",
     "integration/coverage.test.ts": "measures c8 instrumentation of the Node build under dist/, which does not exist for a source-only Deno consumer",
-    "integration/edit.integration.test.ts": "asserts against dist/esm output; the same edit helpers are exercised against lib/ by deno-tests/integration/battle.test.ts"
+    "integration/edit.integration.test.ts": "asserts against dist/esm output; the same edit helpers are exercised against lib/ by deno-tests/integration/battle.test.ts",
+    "unit/scripts/patch-typedoc.test.ts": "covers scripts/patch-typedoc.mjs, Node-only prepare tooling that inspects node_modules; Deno has no equivalent install hook"
   }
 }
