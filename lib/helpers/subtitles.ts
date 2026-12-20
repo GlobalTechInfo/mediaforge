@@ -206,12 +206,46 @@ async function withTempDir<T>(fn: (tmpDir: string) => Promise<T>): Promise<T> {
 }
 
 /**
- * Extract one subtitle stream and apply ffmpeg's fix_sub_duration to it.
+ * Clamp each cue's end to the start of the next cue that starts later.
  *
- * `-fix_sub_duration` is an input option, not a filter: `-vf fix_sub_duration`
- * is silently ignored when only subtitles are mapped. It also discards the
- * final cue, whose duration has no successor to be measured against (FFmpeg
- * ticket #10187), so a sentinel cue is appended and becomes the one dropped.
+ * This is the correction ffmpeg's `-fix_sub_duration` applies to text
+ * subtitles, done here because that option discards the final cue (FFmpeg
+ * ticket #10187) and drops events that share a start time. Working on the
+ * extracted text also keeps ASS layout intact.
+ */
+function clampCueEnds(body: string, format: 'srt' | 'ass'): string {
+  const lines = body.split('\n');
+  const cues: { line: number; startMs: number; endMs: number }[] = [];
+  lines.forEach((line, index) => {
+    if (format === 'ass') {
+      if (!line.startsWith('Dialogue:')) return;
+      const fields = line.split(',');
+      cues.push({ line: index, startMs: stampToMs(fields[1]!), endMs: stampToMs(fields[2]!) });
+    } else {
+      const m = /^([\d:,.]+) --!?> ([\d:,.]+)/.exec(line);
+      if (m) cues.push({ line: index, startMs: stampToMs(m[1]!), endMs: stampToMs(m[2]!) });
+    }
+  });
+
+  for (const cue of cues) {
+    const laterStarts = cues.map((c) => c.startMs).filter((start) => start > cue.startMs);
+    if (laterStarts.length === 0) continue;
+    const nextStart = Math.min(...laterStarts);
+    if (cue.endMs <= nextStart) continue;
+    const line = lines[cue.line]!;
+    if (format === 'ass') {
+      const fields = line.split(',');
+      fields[2] = msToAssTime(nextStart);
+      lines[cue.line] = fields.join(',');
+    } else {
+      lines[cue.line] = line.replace(/--!?> [\d:,.]+/, `--> ${msToSrtTime(nextStart)}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+/**
+ * Extract one subtitle stream and correct its cue durations.
  *
  * The working format follows the requested output: ASS stays ASS so layout
  * (script resolution, styles, inline overrides) survives the correction.
@@ -229,32 +263,8 @@ async function fixDurations(
     binary,
     args: ['-y', '-i', input, '-map', `0:s:${streamIndex}`, '-c:s', intermediate, extracted],
   });
-
-  const body = readFileSync(extracted, 'utf8');
-  let cueCount = 0;
-  let lastEndMs = 0;
-  let sentinel: string;
-  if (intermediate === 'ass') {
-    for (const m of body.matchAll(/^Dialogue:[^,]*,[^,]*,([^,]*),/gm)) {
-      cueCount += 1;
-      lastEndMs = stampToMs(m[1]!);
-    }
-    sentinel = `Dialogue: 0,${msToAssTime(lastEndMs + 1000)},${msToAssTime(lastEndMs + 2000)},Default,,0,0,0,,mediaforge sentinel`;
-  } else {
-    for (const m of body.matchAll(/--!?>\s*([\d:,.]+)/g)) {
-      cueCount += 1;
-      lastEndMs = stampToMs(m[1]!);
-    }
-    sentinel = `${cueCount + 1}\n${msToSrtTime(lastEndMs + 1000)} --> ${msToSrtTime(lastEndMs + 2000)}\nmediaforge sentinel`;
-  }
-  writeFileSync(extracted, `${body.trimEnd()}\n\n${sentinel}\n`);
-
-  const fixed = path.join(tmpDir, `fixed.${intermediate}`);
-  await runFFmpeg({
-    binary,
-    args: ['-y', '-fix_sub_duration', '-i', extracted, '-c:s', intermediate, fixed],
-  });
-  return fixed;
+  writeFileSync(extracted, clampCueEnds(readFileSync(extracted, 'utf8'), intermediate));
+  return extracted;
 }
 
 /**
@@ -312,8 +322,8 @@ export async function convertSubtitles(opts: ConvertSubtitlesOptions): Promise<v
   }
 
   if (fixDuration) {
-    // Two passes: extract to the working format, then fix durations there.
-    // See fixDurations for why this cannot be a filter on the original run.
+    // Two passes: extract to the working format, then correct it there.
+    // See clampCueEnds for why ffmpeg's own option is not used.
     await withTempDir(async (tmpDir) => {
       const fixed = await fixDurations(input, streamIndex, binary, tmpDir, format);
       await writeSubtitleFile(fixed, output, format, binary);

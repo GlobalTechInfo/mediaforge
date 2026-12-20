@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `fixSubtitleDuration` and `convertSubtitles({ fixDuration: true })` now actually rescale cue durations. They passed `fix_sub_duration` as a video filter, which ffmpeg silently ignores when only subtitles are mapped. The final cue is preserved, since ffmpeg's `-fix_sub_duration` input option discards it (FFmpeg ticket #10187). ASS/SSA output keeps its layout (script resolution, styles, inline overrides) because the correction works in ASS instead of SRT.
+- `fixSubtitleDuration` and `convertSubtitles({ fixDuration: true })` now actually rescale cue durations. They passed `fix_sub_duration` as a video filter, which ffmpeg silently ignores when only subtitles are mapped. Cue ends are now clamped to the next cue's start in the extracted text, so the final cue and events sharing a start time survive, and ASS/SSA output keeps its layout (script resolution, styles, inline overrides).
 
 ## [2.2.0]
 
