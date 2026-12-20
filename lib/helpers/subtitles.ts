@@ -96,9 +96,9 @@ export async function extractSubtitles(opts: ExtractSubtitlesOptions): Promise<v
 /**
  * Subtitle formats mediaforge can name.
  *
- * `text` is 3GPP timed text: no container ffmpeg writes on the supported
- * platforms accepts it as output, so it is kept for compatibility only - use
- * `srt` for a sidecar.
+ * `text` is ffmpeg's raw-text subtitle codec: the srt muxer accepts it, but a
+ * `.txt` extension selects no muxer, so text output is written as `.srt` (see
+ * {@link subtitleExtensionFor}).
  */
 export type SubtitleFormat = 'srt' | 'ass' | 'ssa' | 'vtt' | 'webvtt' | 'mov_text' | 'text' | 'subrip';
 
@@ -135,7 +135,8 @@ export function subtitleExtensionFor(format: SubtitleFormat): string {
     case 'vtt': return '.vtt';
     case 'ass':
     case 'ssa': return '.ass';
-    case 'text': return '.txt';
+    // Raw text has no muxer of its own; the srt muxer accepts the codec.
+    case 'text': return '.srt';
     default: return '.srt';
   }
 }
@@ -374,7 +375,7 @@ export interface FixSubtitleDurationOptions {
 }
 
 /**
- * Rescale subtitle timings after a frame-rate conversion.
+ * Correct subtitle cue durations after a frame-rate conversion.
  *
  * Each cue's end is clamped to the start of the next cue, which is the fix for
  * subtitles that drift out of sync after a VFR → CFR or a speed change. ASS
