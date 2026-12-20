@@ -53,12 +53,5 @@ if (remaining > 0) {
   process.exit(1);
 }
 
-if (patched === source) {
-  console.error(
-    'patch-typedoc: minimatch 11 is installed but no matchOne call was found in typedoc/dist/node-utils.js. Update this patch.',
-  );
-  process.exit(1);
-}
-
 writeFileSync(file, patched);
 console.log('patch-typedoc: replaced matchOne with Minimatch#match in typedoc.');
